@@ -475,7 +475,8 @@ function etsShelf(){
   const count=b.parts.filter((_,i)=>get('mark:ets.'+r[1]+'.'+i)).length
   return '<button class="item2 drive-file" data-pt="open:'+e(r[1])+'"><span class="chip2 PDF">Book</span><span>'+e(b.name)+note(count+' / '+b.parts.length+' sections · '+(label(r)||'Start reading'))+'</span><span>›</span></button>'
  }).join('')
- return panel('<h2>ETS official guides</h2>'+(items||note('Use a connected library or select your original ETS PDFs to read chapters and practise.'))+action('files','Add PDFs','outline'))
+ const empty=isAdmin?'Connect the GRE library or select the original ETS PDFs.':'No ETS guides available in your connected library.'
+ return panel('<h2>ETS official guides</h2>'+(items||note(empty))+(isAdmin?action('files','Add PDFs','outline'):''))
 }
 function etsRead(s){
  const result={}
@@ -579,7 +580,7 @@ function etsReader(book,r,doc,el,serial,go){
   let failed=false
   for(let n=1;n<=doc.numPages&&alive();n++){
    try{etsScan((await lines(n)).join(' '),lookup,pages,n)}catch{failed=true}
-   if(n%8===0){updateControls();await new Promise(resolve=>setTimeout(resolve,12))}
+   if(n%8===0){if(document.activeElement!==select)updateControls();await new Promise(resolve=>setTimeout(resolve,12))}
    if(pages.every(Boolean))break
   }
   if(!alive())return
@@ -599,14 +600,15 @@ function etsReader(book,r,doc,el,serial,go){
     if(map)break
    }
   }catch{}
+  if(!alive()||seq!==attempt)return
   if(!map){quiz.textContent='Could not verify this set. Use the answer sheet and the original key.';return}
-  const key='note:ets.'+prefix+i,record=get(key)||{},draft={...record.draft}
+  const key='note:ets.'+prefix+i,record={...get(key)},draft={...record.draft}
   const nums=Object.keys(map)
   quiz.innerHTML='<h3>'+e(parts[i][0])+'</h3><p>Use the numbers in the book. Enter letters together for multiple choices. Only verified letter answers count. Check other items on the answer sheet.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px"></div><p role="status"></p><div class="bar2"><button>Grade</button><button>Questions</button><button>Review key</button><button>Close quiz</button></div>'
   const result=quiz.querySelector('[role=status]'),grid=quiz.querySelector('div')
   for(const n of nums){
    const label=document.createElement('label'),input=document.createElement('input')
-   label.textContent='Q'+n;input.value=draft[n]||'';input.maxLength=9;input.autocomplete='off'
+   label.textContent='Q'+n;input.value=draft[n]||'';input.style.boxSizing='border-box';label.style.minWidth='0';input.maxLength=9;input.autocomplete='off'
    input.oninput=()=>{
     input.value=input.value.toUpperCase().replace(/[^A-I]/g,'')
     draft[n]=input.value;result.textContent=''
