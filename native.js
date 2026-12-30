@@ -25,8 +25,8 @@ function role(value){
 function roster(r){
  const people=[...(r.learners||[])].sort((a,b)=>(a.label||a.name||a.key).localeCompare(b.label||b.name||b.key))
  return panel('<div class="bar2"><h2>Learners · '+people.length+'</h2>'+action('reloadlist','Refresh list','outline')+'</div>'+
- note((r.available||0)+' eligible files · Signed-in learners automatically receive PDFs, audio and videos from all four folders, including new uploads.')+
- '<p class="muted2">Blocking stops new library requests. Existing downloads stay on the learner’s device.</p>'+
+ note('PoraTech learner controls do not restrict access to the public Drive folders above.')+
+ '<p class="muted2">Blocking stops PoraTech file requests, but does not block access to public Drive folders. Existing downloads stay on the learner’s device.</p>'+
  (people.map(x=>'<div class="learnerRow"><div><strong>'+e(x.label||x.name||'Name pending')+'</strong>'+
  (x.label&&x.name?note('Learner name · '+x.name):'')+'<code>'+e(x.key)+'</code>'+note(x.blocked?'Blocked':'Active')+'</div><div class="bar2">'+
  action('label:'+x.key,x.label?'Edit label':'Add label','outline')+action((x.blocked?'unblock:':'block:')+x.key,x.blocked?'Unblock':'Block',x.blocked?'tint':'outline')+'</div></div>').join('')||note('Learners appear when they open the study app.')))
@@ -40,21 +40,19 @@ function learnerProfile(){
 }
 function adminView(){
  if(!isAdmin)return panel('<h1>Account</h1>'+link('Personal settings','#settings','tint')+link('Sign in','/connect.html','outline'))
- if(!window.google?.accounts&&!d('gis2')){
-  const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.id='gis2';document.head.append(s)
- }
  const r=remote||{}
- const connection=r.connected
-  ?'<p role="status">Connected. Visitors can use the shared library.</p>'
-  :'<p>Connect once with Google. PoraTech uses read-only access to sync your four selected folders for visitors.</p>'
- const controls=r.configured
-  ?(r.connected?action('refreshall','Sync now','outline')+action('unlinkall','Disconnect','outline'):action('persist','Connect Google Drive','primary'))
-  :note('Automatic sync is not configured yet. Temporary access is available on this device.')+action('drive','Connect temporarily','outline')
- return panel('<h1>Google Drive</h1>'+connection+
- (r.stamp?note('Last sync '+new Date(r.stamp).toLocaleString()+' · '+(r.available||0)+' files'):'')+
- (r.problem?'<p role="alert">'+e(r.problem)+'</p>':'')+(r.failed?.length?note('Kept previous index for '+r.failed.map(e).join(', ')):'')+
- '<div class="bar2">'+controls+'</div><output id="status2" role="status" aria-live="polite"></output>')+
- roster(r)
+ const roots=Array.isArray(r.roots)?r.roots:[]
+ const ready=roots.length===4&&roots.every(safe)
+ const folders=labels4.map((name,i)=>{
+  const id=roots[i]
+  return safe(id)
+   ?'<a class="driveFolder" href="https://drive.google.com/drive/folders/'+e(id)+'" target="_blank" rel="noopener noreferrer"><span>'+e(name)+'</span><strong>Open folder ↗</strong></a>'
+   :'<div class="driveFolder"><span>'+e(name)+'</span><strong class="driveIssue">Folder not configured</strong></div>'
+ }).join('')
+ return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · PUBLIC LINKS</span><h1>Google Drive folders</h1><p>Visitors open these folders directly in Google Drive.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'IDs configured':'Check folders')+'</span></div>'+
+ '<div class="driveFolders">'+folders+'</div>'+
+ '<section class="driveSetup"><strong>Enable public viewing</strong><p>For each folder, open Share in Google Drive and set General access to <b>Anyone with the link</b> and role <b>Viewer</b>. Verify the files inside are accessible.</p></section>'+
+ '<p class="driveError">Anyone with a folder link can access its contents outside PoraTech. PoraTech learner blocks cannot restrict public Drive access.</p>')+roster(r)
 }
 async function readLibrary(force=false){
  if(checking||!navigator.onLine||document.hidden||!P.ready)return
@@ -296,10 +294,10 @@ function summary(){const list=rows().filter(r=>r[0]===mode)
  return box(line('<h2>Study library</h2>'+link('Browse all','#'+mode+'/materials','tint'))+(recent(list).slice(0,1).map(row).join('')||note(list.length?list.length+' materials':'Open PDFs, videos and listening tracks.'))+controls())}
 function settings(){
  const signed=P.owner!=='guest'||isAdmin
- return box('<h2>Account</h2>'+note(googleStudy?'Google study account · Vercel sync':isAdmin?'Drive connected separately · Check your study sign-in':signed?'Linked study account':'Guest · Progress stays on this device')+
+ return box('<h2>Account</h2>'+note(googleStudy?'Google study account · Vercel sync':isAdmin?'Public Drive folder links':'Linked study account')+
  flex(link(googleStudy?'Check backup & sync':signed?'Manage account':'Sign in','/connect.html','tint')+
  (signed?'<button type="button" data-logout>Sign out</button>':'')+link('Word Smart & offline pack','/#settings')+
- (isAdmin?link('Drive & learners','#admin','outline'):'')))+learnerProfile()
+ (isAdmin?link('Public Drive folders','#admin','outline'):'')))+learnerProfile()
 }
 function results(){
  let list=subset4(rows()).filter(r=>r[0]===mode&&(filter==='All'||filter===r[4]||filter==='Official ETS'&&officialETS(r)||filter==='Offline'&&cached(r[1])||filter==='Reviewed'&&get('mark:resource.'+r[1]))&&(!folder||folder===r[3])&&q.toLowerCase().split(/\s+/).every(w=>(r[2]+' '+r[3]).toLowerCase().includes(w))).sort((a,b)=>mode==='GRE'?Number(officialETS(b))-Number(officialETS(a))||(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}):(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}))
@@ -309,7 +307,10 @@ function libraryView(){
  if(group2&&!rows().some(r=>r[0]===mode&&r[3].split('/')[0]===group2))group2=''
  const list=subset4(rows()).filter(r=>r[0]===mode),folders=[...new Set(list.map(r=>r[3]))].sort()
  if(!folders.includes(folder))folder=''
+ const roots=Array.isArray(remote?.roots)?remote.roots:[]
+ const publicFolders=roots.length===4&&roots.every(safe)?'<section class="drivePublicLinks"><h2>Open a shared Drive folder</h2><p>Folders open on Google Drive.</p><div>'+labels4.map((name,i)=>'<a class="drivePublicFolder" href="https://drive.google.com/drive/folders/'+e(roots[i])+'" target="_blank" rel="noopener noreferrer"><span>'+e(name)+'</span><strong>Open folder ↗</strong></a>').join('')+'</div></section>':''
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
+ ${publicFolders}
  ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
  ${controls()}
 `

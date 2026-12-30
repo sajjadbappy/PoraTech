@@ -185,9 +185,11 @@ export async function library(req,cron=false){
  }}
  if(dirty)await save()
  if(cron)return reply({stamp:data.stamp,failed:data.failed})
+ const configuredRoots=(env.PORA_ROOTS||'').split(',')
+ const roots=configuredRoots.length===4&&configuredRoots.every(id=>/^[\w-]{10,150}$/.test(id))?configuredRoots:[]
  const available=data.rows.filter(x=>eligible(data,x))
- if(!admin)return reply({admin:false,key,name:person.name,stamp:data.stamp,partial:!!problem||!!data.failed?.length,rows:available.map(x=>x.slice(0,6))})
+ if(!admin)return reply({admin:false,key,name:person?.name||'',stamp:data.stamp,partial:!!problem||!!data.failed?.length,rows:available.map(x=>x.slice(0,6)),roots})
  return reply({admin:true,stamp:data.stamp,rows:data.rows,configured:!!env.GOOGLE_CLIENT_SECRET,connected:!!data.refresh,problem,access,failed:data.failed,
- learners:data.learners,available:available.length,roots:env.PORA_ROOTS.split(',')},200,cookie(req,true))
+ learners:data.learners,available:available.length,roots},200,cookie(req,true))
  }catch(e){if(/precondition|ifmatch|condition.*failed|412/i.test(e.name+' '+e.message))return reply({error:'Library changed. Retry.'},409);return e instanceof Response?e:reply({error:'Library unavailable. Retry online.'},503)}
 }
