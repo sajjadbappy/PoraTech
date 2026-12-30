@@ -90,7 +90,9 @@ async function readLibrary(force=false){
 const defaultClient='YOUR_CLIENT_ID.apps.googleusercontent.com'
 function persist(){
  if(!window.google?.accounts?.oauth2)return info('Google is loading. Retry online.')
- google.accounts.oauth2.initCodeClient({client_id:defaultClient,scope:'openid email https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false,ux_mode:'popup',callback:async r=>{
+ google.accounts.oauth2.initCodeClient({client_id:defaultClient,scope:'openid email https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false,ux_mode:'popup',
+ error_callback:r=>info(r.type==='popup_failed_to_open'?'Google sign-in popup was blocked. Allow pop-ups and try again.':r.type==='popup_closed'?'Google sign-in was closed before Drive connected.':'Google sign-in could not start. Try again.'),
+ callback:async r=>{
  if(!r.code)return info('Google access was not granted.')
  try{info('Connecting…');await callLibrary('connect',{code:r.code});info('Refreshing four folders…');await readLibrary(true)}catch(err){info(err.message)}
  }}).requestCode()
