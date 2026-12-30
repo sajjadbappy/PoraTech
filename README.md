@@ -6,7 +6,7 @@ PoraTech brings vocabulary practice, GRE and IELTS study materials, reading prog
 
 ## What this repository contains
 
-This is a public source snapshot of the application code. **A fresh clone cannot build the production site by itself.** The private content archive, source catalog, learner records and credentials are excluded. The live deployment is managed separately.
+Vercel automatically builds pushes to `main` for [poratech.vercel.app](https://poratech.vercel.app). The public repository excludes private content, learner records and credentials. A fresh clone alone cannot reproduce the site.
 
 | Files | Purpose |
 | --- | --- |
@@ -26,12 +26,10 @@ node --check engine.mjs
 node --check native.js
 ```
 
-## Rebuilding with authorized materials
+## Deployment
 
-1. Run `npm install` in the repository root.
-2. Supply the matching private archive parts `pack-000` through `pack-022` and `sources-v1.bin` locally. The build extracts a gzip-compressed tar archive and checks the expected file layout and digests. Only use trusted inputs.
-3. Configure your own Google OAuth client ID in `connect.html`, `native.js` and `library.mjs`. Configure `PORA_ADMIN`, `PORA_KEY`, `PORA_ROOTS` (comma-separated Drive folder IDs) and `GOOGLE_CLIENT_SECRET` in the hosting environment. Configure Vercel Blob storage separately.
-4. Review the production origins, upstream sync service and OAuth redirect URLs before running a separate instance. Use isolated storage and your own backend for testing.
-5. Run `node build.mjs` with Node.js 24 and tar available. Output goes to `public/`.
+Vercel runs `node build.mjs` under Node.js 24. The build reads a versioned private bundle using the project's Blob integration, checks its SHA-256 digest, and restores the archive parts, catalog, illustration lookup and Google OAuth client ID in the build workspace. Missing or changed inputs fail the build. The script then runs `base.mjs` and `patch.mjs` to generate `public/`.
 
-The public snapshot omits a deployment-specific diagnostic route and the embedded vocabulary illustration dataset. The latter is represented by an empty lookup in `engine.mjs`. Keep private materials and generated output out of Git.
+Keep the Blob store and production environment variables attached to the existing project. The application uses `PORA_ADMIN`, `PORA_KEY`, `PORA_ROOTS`, `GOOGLE_CLIENT_SECRET`, `CRON_SECRET` and `BLOB_READ_WRITE_TOKEN`. Never commit their values, generated files or private assets. Use trusted code only for builds with private storage access.
+
+Before changing offline behavior, check the service worker, cache names and stored progress formats in a preview. Keep the production hostname stable. Roll back to a known good deployment in Vercel if needed.
