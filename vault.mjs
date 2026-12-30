@@ -113,13 +113,6 @@ export async function migrate(sub,snapshot){
  check(isDeepStrictEqual(active,verified))
  return verified
 }
-export async function resetAll(){
- const marker=await load(resetPath)
- await store(resetPath,{path:resetPath,resetAt:Date.now()},marker?.etag)
- await remove(primary)
- await remove(backup)
- cached=null;reading=null
-}
 function database(db){
  return {prepare(sql){return {bind(...args){
  const st=db.prepare(sql)

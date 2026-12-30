@@ -2,9 +2,35 @@ import fs from 'node:fs'
 const get=n=>fs.readFileSync(n,'utf8')
 const css=get('v2.css'),native=get('native.js')
 function fix(s,a,b){if(!s.includes(a))throw Error('Missing '+a);return s.replace(a,()=>b)}
+const resetScript=`<script>
+(function(){
+var marker='pora-site-reset-v1',value=marker+'=1'
+var done=document.cookie.split(';').some(function(x){return x.trim()===value})
+try{done=done||sessionStorage.getItem(marker)==='1'}catch(e){}
+if(done||navigator.onLine===false)return
+try{localStorage.clear()}catch(e){}
+try{sessionStorage.clear()}catch(e){}
+var panel=document.createElement('div')
+panel.textContent='Resetting PoraTech data on this device. Close other PoraTech tabs if this screen remains.'
+panel.setAttribute('role','status')
+panel.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:#fff;color:#172033;font:600 16px/1.5 system-ui,sans-serif;text-align:center'
+document.documentElement.appendChild(panel)
+var tasks=[]
+try{if(window.indexedDB)tasks.push(new Promise(function(resolve){var r=indexedDB.deleteDatabase('pora-media-v2');r.onsuccess=function(){resolve(true)};r.onerror=function(){resolve(false)};r.onblocked=function(){}}))}catch(e){}
+try{if(window.caches)tasks.push(caches.keys().then(function(keys){return Promise.all(keys.map(function(key){return caches.delete(key)})).then(function(){return true})}))}catch(e){}
+try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations)tasks.push(navigator.serviceWorker.getRegistrations().then(function(registrations){return Promise.all(registrations.map(function(registration){return registration.unregister()})).then(function(){return true})}))}catch(e){}
+tasks.push(fetch('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store'}).then(function(response){return response.ok}).catch(function(){return false}))
+Promise.all(tasks.map(function(task){return Promise.resolve(task).catch(function(){return false})})).then(function(results){
+ if(results.some(function(ok){return ok===false}))return
+ document.cookie=value+'; Max-Age=31536000; Path=/; Secure; SameSite=Lax'
+ try{sessionStorage.setItem(marker,'1')}catch(e){}
+ location.reload()
+})
+})();
+</script>`
 for(const f of ['index.html','study/index.html','preptech/index.html']){
  let file='public/'+f,s=get(file),word=f==='index.html'
- s=fix(s,'</head>','<style>'+css+'</style></head>')
+ s=fix(s,'</head>',resetScript+'<style>'+css+'</style></head>')
  const start=s.indexOf("const modules=['Word Smart'"),end=s.indexOf('window.prepModule=show',start)
  if(start<0||end<0)throw Error('navigation')
  s=s.slice(0,start)+`const bar=document.getElementById('pt-modules'),examPage=location.pathname.startsWith('/study/')||location.pathname.startsWith('/preptech/'),routes={course:'word-smart-i',progress:'progress',settings:'settings'}
@@ -82,6 +108,7 @@ for(const f of ['index.html','study/index.html','preptech/index.html']){
  if(!word)s=fix(s,'</body>','<script>'+get('probe.js')+'</script></body>')
  fs.writeFileSync(file,s)
 }
+fs.writeFileSync('public/connect.html',fix(get('public/connect.html'),'</head>',resetScript+'</head>'))
 fs.writeFileSync('public/sw.js',fix(get('public/sw.js'),"'/study','/study/index.html'","'/study','/study/connect','/study/index.html'"))
 fs.appendFileSync('public/sw.js','\n'+get('range.js'))
 fs.copyFileSync('sources-v1.bin','public/study/sources-v1.bin')

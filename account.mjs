@@ -35,8 +35,9 @@ export async function account(req,route){
  const user=login(req),key=value(req,'pt')
  try{
  if(route==='logout'){
- if(key&&/^[0-9a-f]{64}$/.test(key)&&!user)await legacy(key,'logout')
- return result({ok:true},200,['pora','challenge','pt','library'].map(k=>cookie(k)))
+ let legacyCleared=true
+ if(key&&/^[0-9a-f]{64}$/.test(key)&&!user)try{await legacy(key,'logout')}catch{legacyCleared=false}
+ return result({ok:true,legacyCleared},200,['pora','challenge','pt','library'].map(k=>cookie(k)))
  }
  if(route==='account'){
  const b=await req.json()

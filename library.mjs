@@ -1,5 +1,4 @@
 import {seal,unseal,mac,eq,login,value} from './storage.mjs'
-import {resetAll} from './vault.mjs'
 const origin='https://poratech.vercel.app',client='YOUR_CLIENT_ID.apps.googleusercontent.com',scope='https://www.googleapis.com/auth/drive.readonly'
 const names=['PrepSwift+','GregMAT+','GRE','IELTS'],path='library/state-v1.bin'
 const reply=(body,status=200,headers={})=>Response.json(body,{status,headers:{'cache-control':'private, no-store',...headers}})
@@ -121,14 +120,6 @@ export async function library(req,cron=false){
  return reply({admin,google:!!user,...(user?{probe:mac('check:'+user.device).slice(0,24)}:{})})
  }
  if(!admin&&!cron&&!['read','media','profile'].includes(op))return reply({},403)
- if(op==='reset-all'){
-  if(b.confirm!=='ERASE_PORATECH_USER_DATA')return reply({error:'Explicit confirmation required.'},400)
-  const {del,get}=await import('@vercel/blob')
-  const blob=await get(path,{access:'private',useCache:false})
-  if(blob)await del(blob.blob.url)
-  await resetAll()
-  return reply({ok:true},200,cookie(req,false))
- }
  const key=admin||cron?'':await member(req)
  if(!key&&!admin&&!cron){
   if(op==='profile'||op==='media'||op==='read'){}

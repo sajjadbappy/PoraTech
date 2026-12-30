@@ -3,7 +3,7 @@ import fs from 'node:fs'
 const parts=fs.readdirSync('.').filter(x=>/^pack-\d+$/.test(x)).sort()
 fs.mkdirSync('public',{recursive:true})
 execFileSync('tar',['-xzf','-','-C','public'],{input:Buffer.concat(parts.map(f=>fs.readFileSync(f)))})
-const old='756616fa2fb6d701cdbfbbeb',rev='e0b21647b135ff102d520654'
+const old='756616fa2fb6d701cdbfbbeb',rev='c8a9f3d54b6e11a7284f90bc'
 for(const file of ['index.html','study/index.html','preptech/index.html','book/v1/reader.html','chapter2/quick-quizzes/quiz.html','chapter3/v1/exam.html','chapter14/v1/answers.html']){
  const path='public/'+file
  let page=fs.readFileSync(path,'utf8')
