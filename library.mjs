@@ -54,7 +54,11 @@ async function exchange(params){
  if(!process.env.GOOGLE_CLIENT_SECRET)fail('Add GOOGLE_CLIENT_SECRET to Vercel Production and redeploy.',409)
  const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:client,client_secret:process.env.GOOGLE_CLIENT_SECRET,...params})})
  const t=await r.json()
- if(!r.ok||!t.access_token)fail(t.error==='invalid_grant'?'Reconnect Google Drive.':'Google rejected the OAuth configuration.',409)
+ if(!r.ok||!t.access_token){
+ const code=typeof t.error==='string'&&/^[a-z_]+$/.test(t.error)?t.error:'unknown'
+ const message=code==='invalid_grant'?'Reconnect Google Drive.':code==='invalid_client'?'Google rejected the OAuth client credentials. Verify GOOGLE_CLIENT_SECRET in Vercel Production.':code==='redirect_uri_mismatch'?'Google rejected the redirect URI. Verify https://poratech.vercel.app in the OAuth client.':'Google rejected the OAuth configuration ('+code+').'
+ fail(message,409)
+ }
  return t
 }
 async function scan(data,token){
