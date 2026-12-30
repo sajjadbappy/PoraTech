@@ -12,6 +12,7 @@ let trackVersion=0,db,library=[],disk=[],files=new Map(),owner='',token='',expir
 
 let collection=null,group2='',unlocking=false
 let googleStudy=false,isAdmin=false,remote=null,checking=false,lastRead=0,memberFiles=new Map(),serverCollection=false
+const publicDrive={rootIndex:null,folderId:'',breadcrumbs:[],files:[],nextPageToken:'',search:'',loading:false,error:'',loaded:false,initialized:false,mode:'',request:0}
 async function callLibrary(op,body={},retry=true){
  const r=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json','X-Pora':'1'},cache:'no-store',body:JSON.stringify({...body,op})})
  if(r.status===409&&retry&&['read','label','block','unblock','profile'].includes(op))return callLibrary(op,body,false)
@@ -42,9 +43,9 @@ function adminView(){
  if(!isAdmin)return panel('<h1>Account</h1>'+link('Personal settings','#settings','tint')+link('Sign in','/connect.html','outline'))
  const r=remote||{}
  const roots=Array.isArray(r.roots)?r.roots:[]
- const viewer=publicDriveViewer(roots,mode==='IELTS'?3:2)
- const ready=!!viewer
- return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · BUILT-IN VIEWER</span><h1>Google Drive</h1><p>Browse live folder contents here or open a folder in Drive.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'Folders configured':'Check folders')+'</span></div>'+
+ const viewer=publicDriveBrowser(mode==='IELTS'?3:2)
+ const ready=roots.length===4&&roots.every(safe)
+ return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · PORATECH FILE BROWSER</span><h1>Google Drive</h1><p>Browse, search, and preview public files here.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'Folders configured':'Check folders')+'</span></div>'+
  (viewer||'<p class="driveError">Drive folder IDs are missing or invalid. Check PORA_ROOTS in Vercel.</p>')+
  '<section class="driveSetup"><strong>Enable public viewing</strong><p>For each folder, open Share in Google Drive and set General access to <b>Anyone with the link</b> and role <b>Viewer</b>. Verify the files inside are accessible.</p></section>'+
  '<p class="driveError">Anyone with a folder link can access its contents outside PoraTech. PoraTech learner blocks cannot restrict public Drive access.</p>')+roster(r)
@@ -77,6 +78,15 @@ async function readLibrary(force=false){
   }else if(!collection&&r.roots)collection={ids:r.roots,rows:[]}
   if(started&&!dialog.open&&view==='lesson')paintMaterials()
   if(started&&!dialog.open&&['admin','home','materials','settings'].includes(view))render(false)
+  if(started&&!dialog.open&&['admin','materials'].includes(view)){
+   if(remote?.roots?.length===4&&(!publicDrive.initialized||publicDrive.mode!==mode||!remote.roots.includes(publicDrive.folderId))){
+    publicDrive.rootIndex=mode==='IELTS'?3:2
+    publicDrive.folderId=remote.roots[publicDrive.rootIndex]
+    publicDrive.initialized=true;publicDrive.mode=mode;publicDrive.loaded=false
+   }
+   drawPublicDrive()
+   if(remote?.roots?.length===4&&!publicDrive.loaded&&!publicDrive.loading)void loadPublicDrive()
+  }
  }catch(err){if(force||['materials','admin','settings'].includes(view))info(err.message)}
  finally{checking=false}
 }
@@ -120,10 +130,80 @@ addEventListener('hashchange',()=>{if(/(materials|admin|settings)$/.test(locatio
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRead>60000)readLibrary()})
 
 const labels4=['PrepSwift+','GregMAT+','GRE','IELTS']
-function publicDriveViewer(roots,defaultIndex){
- if(!Array.isArray(roots)||roots.length!==4||!roots.every(safe))return ''
- return '<section class="drivePublicLinks"><h2>Shared Drive files</h2><p>Browse live folders here, or open a folder in Google Drive.</p>'+
- labels4.map((name,i)=>'<details class="driveEmbed" '+(i===defaultIndex?'open':'')+'><summary>'+e(name)+'</summary><iframe src="https://drive.google.com/embeddedfolderview?id='+e(roots[i])+'#list" title="'+e(name)+' shared Google Drive folder" loading="lazy" referrerpolicy="no-referrer"></iframe><a class="driveOpen" href="https://drive.google.com/drive/folders/'+e(roots[i])+'" target="_blank" rel="noopener noreferrer">Open folder in Google Drive</a></details>').join('')+'</section>'
+const driveFolderMime='application/vnd.google-apps.folder'
+function publicDriveBrowser(defaultIndex){
+ if(!Number.isInteger(publicDrive.rootIndex))publicDrive.rootIndex=defaultIndex
+ return '<section class="drivePublicLinks" id="publicDriveBrowser" aria-label="Public Drive files"></section>'
+}
+function drawPublicDriveItems(){
+ const host=d('publicDriveItems')
+ if(!host)return
+ const files=publicDrive.files.filter(file=>file.name.toLowerCase().includes(publicDrive.search.toLowerCase()))
+ host.innerHTML=files.map(file=>{
+  const isFolder=file.mimeType===driveFolderMime
+  const type=isFolder?'Folder':file.mimeType==='application/pdf'?'PDF':file.mimeType.startsWith('audio/')?'Audio':file.mimeType.startsWith('video/')?'Video':'File'
+  return '<button type="button" class="driveNativeItem" '+(isFolder?'data-drive-folder':'data-drive-file')+'="'+e(file.id)+'"><span class="driveNativeType">'+type+'</span><span class="driveNativeName">'+e(file.name)+'</span><span aria-hidden="true">›</span></button>'
+ }).join('')||'<p class="driveNativeEmpty">'+(publicDrive.search?'No files match your search.':'This folder is empty.')+'</p>'
+ const more=d('publicDriveMore')
+ if(more)more.hidden=!publicDrive.nextPageToken
+}
+function drawPublicDrive(){
+ const host=d('publicDriveBrowser')
+ if(!host)return
+ const roots=Array.isArray(remote?.roots)?remote.roots:[]
+ if(roots.length!==4||!roots.every(safe)){
+  host.innerHTML='<h2>Drive files</h2><p class="driveError">Public Drive folder IDs are missing or invalid. Check PORA_ROOTS in Vercel.</p>'
+  return
+ }
+ const rootButtons=labels4.map((name,i)=>'<button type="button" class="driveRoot '+(publicDrive.rootIndex===i?'active':'')+'" data-drive-root="'+i+'" aria-pressed="'+(publicDrive.rootIndex===i)+'">'+e(name)+'</button>').join('')
+ const crumbs=(publicDrive.breadcrumbs.length?publicDrive.breadcrumbs:[{id:roots[publicDrive.rootIndex],name:labels4[publicDrive.rootIndex]}])
+ host.innerHTML='<div class="driveNativeHead"><div><h2>Drive files</h2><p>Browse and preview public files without leaving PoraTech.</p></div><button type="button" class="driveRefresh" data-drive-refresh>Refresh</button></div>'+
+ '<nav class="driveRoots" aria-label="Drive folders">'+rootButtons+'</nav>'+
+ '<nav class="driveCrumbs" aria-label="Current folder">'+crumbs.map((crumb,i)=>'<button type="button" data-drive-crumb="'+e(crumb.id)+'" '+(i===crumbs.length-1?'aria-current="page"':'')+'>'+e(crumb.name)+'</button>').join('<span aria-hidden="true">/</span>')+'</nav>'+
+ '<label class="driveSearch">Search this folder<input id="publicDriveSearch" type="search" value="'+e(publicDrive.search)+'" autocomplete="off" placeholder="Search files and folders"></label>'+
+ '<p class="driveNativeStatus" id="publicDriveStatus" role="status">'+e(publicDrive.loading?'Loading Drive files…':publicDrive.error)+'</p>'+
+ '<div class="driveNativeItems" id="publicDriveItems"></div>'+
+ '<button type="button" class="driveRefresh" id="publicDriveMore" data-drive-more hidden>Load more files</button>'
+ drawPublicDriveItems()
+}
+async function loadPublicDrive(rootIndex=publicDrive.rootIndex,folderId=publicDrive.folderId,append=false){
+ const roots=Array.isArray(remote?.roots)?remote.roots:[]
+ if(!Number.isInteger(rootIndex)||!safe(roots[rootIndex]))return
+ const root=roots[rootIndex],folderToLoad=folderId||root,request=++publicDrive.request
+ publicDrive.rootIndex=rootIndex;publicDrive.folderId=folderToLoad;publicDrive.error='';publicDrive.loading=true
+ if(!append){publicDrive.files=[];publicDrive.nextPageToken='';publicDrive.breadcrumbs=[{id:root,name:labels4[rootIndex]}];publicDrive.loaded=false}
+ drawPublicDrive()
+ const status=d('publicDriveStatus')
+ if(status)status.textContent='Loading Drive files…'
+ try{
+  const body={op:'browse',root:rootIndex,folder:folderToLoad,...(append&&publicDrive.nextPageToken?{pageToken:publicDrive.nextPageToken}:{})}
+  const response=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json','X-Pora':'1'},cache:'no-store',body:JSON.stringify(body)})
+  const result=await response.json().catch(()=>({}))
+  if(!response.ok)throw Error(result.error||'Drive files could not be loaded.')
+  if(request!==publicDrive.request)return
+  publicDrive.files=append?publicDrive.files.concat(result.files||[]):(result.files||[])
+  publicDrive.breadcrumbs=result.breadcrumbs||publicDrive.breadcrumbs
+  publicDrive.nextPageToken=result.nextPageToken||''
+  publicDrive.loading=false;publicDrive.loaded=true
+  drawPublicDrive()
+  const out=d('publicDriveStatus')
+  if(out)out.textContent=publicDrive.files.length?publicDrive.files.length+' files':'This folder is empty.'
+ }catch(err){
+  if(request!==publicDrive.request)return
+  publicDrive.loading=false;publicDrive.loaded=false;publicDrive.error=err.message
+  drawPublicDrive()
+  const out=d('publicDriveStatus')
+  if(out)out.textContent=err.message
+ }
+}
+function openPublicDriveFile(id){
+ const file=publicDrive.files.find(item=>item.id===id)
+ if(!file)return
+ closeFile()
+ dialog.innerHTML='<div class="title2"><h2>'+e(file.name)+'</h2>'+action('exit','Close')+'</div>'+
+ '<div class="driveNativePreview"><iframe src="https://drive.google.com/file/d/'+e(file.id)+'/preview" title="'+e(file.name)+'" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe></div>'+
+ '<a class="driveOpen" href="https://drive.google.com/open?id='+e(file.id)+'" target="_blank" rel="noopener noreferrer">Open original in Google Drive</a>'
+ dialog.showModal()
 }
 function officialETS(r){
  return r[0]==='GRE'||r[0]===2
@@ -307,7 +387,7 @@ function libraryView(){
  if(group2&&!rows().some(r=>r[0]===mode&&r[3].split('/')[0]===group2))group2=''
  const list=subset4(rows()).filter(r=>r[0]===mode),folders=[...new Set(list.map(r=>r[3]))].sort()
  if(!folders.includes(folder))folder=''
- const publicFolders=publicDriveViewer(remote?.roots,mode==='GRE'?2:3)
+ const publicFolders=publicDriveBrowser(mode==='GRE'?2:3)
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
  ${publicFolders}
  ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
@@ -317,6 +397,19 @@ function libraryView(){
 function filterList(){if(d('list2'))d('list2').innerHTML=results()}
 document.addEventListener('input',ev=>{let el=ev.target
  if(['search2','type2','folder2'].includes(el.id)){q=d('search2').value;folder=d('folder2').value;filter=d('type2').value;limit=20;filterList()}
+ if(el.id==='publicDriveSearch'){publicDrive.search=el.value;drawPublicDriveItems()}
+})
+document.addEventListener('click',ev=>{
+ const root=ev.target.closest('[data-drive-root]')
+ if(root){publicDrive.rootIndex=Number(root.dataset.driveRoot);publicDrive.folderId=remote?.roots?.[publicDrive.rootIndex]||'';publicDrive.search='';publicDrive.loaded=false;publicDrive.initialized=true;void loadPublicDrive();return}
+ const crumb=ev.target.closest('[data-drive-crumb]')
+ if(crumb){publicDrive.search='';void loadPublicDrive(publicDrive.rootIndex,crumb.dataset.driveCrumb);return}
+ const folderButton=ev.target.closest('[data-drive-folder]')
+ if(folderButton){publicDrive.search='';void loadPublicDrive(publicDrive.rootIndex,folderButton.dataset.driveFolder);return}
+ const fileButton=ev.target.closest('[data-drive-file]')
+ if(fileButton){openPublicDriveFile(fileButton.dataset.driveFile);return}
+ if(ev.target.closest('[data-drive-refresh]')){void loadPublicDrive();return}
+ if(ev.target.closest('[data-drive-more]'))void loadPublicDrive(publicDrive.rootIndex,publicDrive.folderId,true)
 })
 function kind(mime,name){
  if(mime==='application/pdf'||/\.pdf$/i.test(name))return 'PDF'

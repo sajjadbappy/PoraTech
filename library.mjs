@@ -4,6 +4,63 @@ const names=['PrepSwift+','GregMAT+','GRE','IELTS'],path='library/state-v1.bin'
 const reply=(body,status=200,headers={})=>Response.json(body,{status,headers:{'cache-control':'private, no-store',...headers}})
 const fail=(s,status=400)=>{throw reply({error:s},status)}
 const validKey=k=>typeof k==='string'&&/^[a-f0-9]{24}$/.test(k)
+const validDriveId=id=>typeof id==='string'&&/^[\w-]{10,150}$/.test(id)
+async function publicDriveJSON(path,params,key){
+ const url=new URL('https://www.googleapis.com/drive/v3/'+path)
+ for(const [name,value] of Object.entries(params))if(value!==undefined)url.searchParams.set(name,String(value))
+ url.searchParams.set('key',key)
+ const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000)})
+ if(!res.ok)fail(res.status===404?'This folder is not publicly accessible.':'Google Drive listing failed. Check the API key and Drive API access.',res.status===404?404:503)
+ return res.json()
+}
+async function publicDriveFolderTrail(folder,root,rootName,key){
+ if(folder===root)return [{id:root,name:rootName}]
+ const trail=[]
+ let current=folder
+ for(let depth=0;depth<20&&current!==root;depth++){
+  const metadata=await publicDriveJSON('files/'+encodeURIComponent(current),{fields:'id,name,mimeType,parents',supportsAllDrives:true},key)
+  if(metadata.mimeType!=='application/vnd.google-apps.folder')fail('Choose a folder inside one of the configured Drive roots.',400)
+  const name=typeof metadata.name==='string'?metadata.name.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,350):'Folder'
+  trail.push({id:current,name:name||'Folder'})
+  const parents=Array.isArray(metadata.parents)?metadata.parents.filter(validDriveId):[]
+  if(parents.includes(root)){trail.push({id:root,name:rootName});return trail.reverse()}
+  if(!parents.length)break
+  current=parents[0]
+ }
+ fail('This folder is outside the configured public Drive folders.',403)
+}
+async function browsePublicDrive(req,b){
+ const h=req.headers
+ if(req.method!=='POST'||h.get('origin')!==origin||h.get('x-pora')!=='1'||!h.get('content-type')?.startsWith('application/json'))return reply({},403)
+ const key=process.env.GOOGLE_DRIVE_API_KEY?.trim()
+ if(!key)return reply({error:'Drive API setup is required. Add GOOGLE_DRIVE_API_KEY in Vercel to enable in-site browsing.'},503)
+ const roots=(process.env.PORA_ROOTS||'').split(',')
+ if(roots.length!==4||!roots.every(validDriveId))return reply({error:'Drive folder configuration is incomplete. Check PORA_ROOTS in Vercel.'},503)
+ if(!Number.isInteger(b.root)||b.root<0||b.root>=roots.length)return reply({error:'Choose a configured Drive folder.'},400)
+ const root=roots[b.root],folder=b.folder||root
+ if(!validDriveId(folder))return reply({error:'Invalid Drive folder.'},400)
+ if(b.pageToken!==undefined&&(typeof b.pageToken!=='string'||b.pageToken.length>4096))return reply({error:'Invalid Drive page token.'},400)
+ const folderTrail=await publicDriveFolderTrail(folder,root,names[b.root],key)
+ const params={
+  q:"'"+folder+"' in parents and trashed=false",
+  pageSize:1000,
+  orderBy:'name',
+  fields:'files(id,name,mimeType,size,modifiedTime),nextPageToken',
+  supportsAllDrives:true,
+  includeItemsFromAllDrives:true,
+  pageToken:b.pageToken
+ }
+ const listing=await publicDriveJSON('files',params,key)
+ const files=(Array.isArray(listing.files)?listing.files:[]).filter(file=>validDriveId(file.id)&&typeof file.name==='string').map(file=>({
+  id:file.id,
+  name:file.name.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,350)||'Untitled',
+  mimeType:typeof file.mimeType==='string'?file.mimeType:'application/octet-stream',
+  size:typeof file.size==='string'&&/^\d+$/.test(file.size)?file.size:'',
+  modifiedTime:typeof file.modifiedTime==='string'?file.modifiedTime:''
+ }))
+ files.sort((a,b)=>Number(b.mimeType==='application/vnd.google-apps.folder')-Number(a.mimeType==='application/vnd.google-apps.folder')||a.name.localeCompare(b.name,'en',{numeric:true}))
+ return Response.json({files,breadcrumbs:folderTrail,nextPageToken:typeof listing.nextPageToken==='string'?listing.nextPageToken:''},{headers:{'cache-control':'public, max-age=60, s-maxage=300, stale-while-revalidate=600','x-content-type-options':'nosniff'}})
+}
 function displayName(value){
  if(typeof value!=='string')fail('Enter a display name.')
  const name=value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().replace(/\s+/g,' ')
@@ -106,6 +163,11 @@ export function adminSession(req){
 export async function library(req,cron=false){
  try{
  const env=process.env,h=req.headers
+ if(!cron){
+  let request
+  try{request=await req.clone().json()}catch{}
+  if(request?.op==='browse')return await browsePublicDrive(req,request)
+ }
  if(!env.PORA_KEY||!env.PORA_ADMIN||!env.BLOB_READ_WRITE_TOKEN){
   let b
   try{b=cron?{op:'scan'}:await req.clone().json()}catch{b={}}
