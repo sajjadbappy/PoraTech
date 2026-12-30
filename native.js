@@ -76,8 +76,8 @@ async function readLibrary(force=false){
    await store2('catalog','private4',collection)
   }else if(!collection&&r.roots)collection={ids:r.roots,rows:[]}
   if(started&&!dialog.open&&view==='lesson')paintMaterials()
-  if(started&&!dialog.open&&['admin','home','materials','settings','course'].includes(view))render(false)
- }catch(err){if(force||['materials','admin','settings'].includes(view))info(err.message)}
+  if(started&&!dialog.open&&['admin','home','materials','settings','ets'].includes(view))render(false)
+ }catch(err){if(force||['materials','admin','settings','ets'].includes(view))info(err.message)}
  finally{checking=false}
 }
 const defaultClient='YOUR_CLIENT_ID.apps.googleusercontent.com'
@@ -116,7 +116,7 @@ function memberRows(){
 }
 setInterval(()=>readLibrary(),900000)
 addEventListener('online',()=>readLibrary())
-addEventListener('hashchange',()=>{if(/(materials|admin|settings)$/.test(location.hash)&&Date.now()-lastRead>60000)readLibrary()})
+addEventListener('hashchange',()=>{if(/(materials|ets|admin|settings)$/.test(location.hash)&&Date.now()-lastRead>60000)readLibrary()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRead>60000)readLibrary()})
 
 const labels4=['PrepSwift+','GregMAT+','GRE','IELTS']
@@ -251,7 +251,7 @@ async function init2(){
  }catch{toast('Local media storage unavailable')}
 }
 P.subscribe(init2);queueMicrotask(init2)
-function update(){if(started&&view==='lesson'&&!dialog.open)paintMaterials();if(started&&!dialog.open&&!modal.open&&!run&&['home','materials','course'].includes(view)&&!document.activeElement?.matches('textarea,input,select'))render(false)}
+function update(){if(started&&view==='lesson'&&!dialog.open)paintMaterials();if(started&&!dialog.open&&!modal.open&&!run&&['home','materials','course','ets'].includes(view)&&!document.activeElement?.matches('textarea,input,select'))render(false)}
 function rows(){
  const merged=new Map()
  for(let list of [isAdmin?originalRows():[],isAdmin?library:[],Array.from(files.values(),x=>x.row),disk,isAdmin?collection?.rows||[]:memberRows()])for(let r of list)if(validDriveRow(r))merged.set(r[1],r)
@@ -470,8 +470,7 @@ function etsBook(r){
  const idx=etsSourceTags.indexOf(fileTag(r[1]))
  return idx<0?etsBooks.find(b=>b.id===fileTag(fileNameKey(r[2]))):etsBooks[idx]
 }
-let guidesExpanded=false
-function etsShelf(course=false){
+function etsShelf(){
  if(mode!=='GRE')return ''
  const list=rows(),items=[0,2,1,3,4].map(i=>{
   const b=etsBooks[i],matches=list.filter(x=>etsBook(x)===b)
@@ -481,9 +480,7 @@ function etsShelf(course=false){
   const attr=r?'data-pt="open:'+e(r[1])+'"':isAdmin?'data-pt="etspick:'+i+'"':'disabled'
   return '<button type="button" '+attr+' style="display:flex;align-items:center;text-align:left;gap:12px;white-space:normal;width:100%;border:1px solid var(--line);border-radius:12px;padding:13px;background:var(--soft);color:var(--fg)"><span style="flex:1;min-width:0">'+e(b.name)+note(caption)+'</span><span aria-hidden="true">'+(r?'›':isAdmin?'+':'')+'</span></button>'
  }).join('')
- const open=!course||guidesExpanded
- return panel((course?'<button type="button" class="tint" style="width:100%" data-pt="etsmenu" aria-controls="etsList" aria-expanded="'+open+'">ETS Official Guides <span aria-hidden="true">'+(open?'−':'+')+'</span></button>':'<h2>ETS Official Guides</h2>')+
- '<div id="etsList" '+(open?'':'hidden')+' style="display:grid;gap:8px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))">'+items+'</div>')
+ return panel('<h2>ETS Official Guides</h2><div id="etsList" style="display:grid;gap:8px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))">'+items+'</div>')
 }
 function etsRead(s){
  const result={}
@@ -660,7 +657,7 @@ function libraryView(){
  if(!folders.includes(folder))folder=''
  const publicFolders=publicDriveViewer(remote?.roots,mode==='GRE'?2:3)
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
- ${etsShelf()}
+
  ${publicFolders}
  ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
  ${controls()}
@@ -1029,13 +1026,6 @@ document.addEventListener('click',async ev=>{
  const target=ev.target.closest('[data-pt]');if(!target)return
  let [op,id]=target.dataset.pt.split(':')
  try{
- if(op==='etsmenu'){
-  guidesExpanded=!guidesExpanded
-  d('etsList').hidden=!guidesExpanded
-  target.setAttribute('aria-expanded',String(guidesExpanded))
-  target.querySelector('span').textContent=guidesExpanded?'−':'+'
-  return
- }
  if(op==='etspick'&&isAdmin&&etsBooks[+id])return pick(false,etsBooks[+id])
  if(op==='reloadlist'){await readLibrary();return}
  if(op==='profile'&&!isAdmin&&remote?.key){

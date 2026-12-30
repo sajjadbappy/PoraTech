@@ -75,7 +75,7 @@ for(const f of ['index.html','study/index.html','preptech/index.html']){
  s=fix(s,'function driveLink(r){','function driveLink(r){if(r[4]!=="Other")return studio.row(r);')
  s=fix(s,'function materials(){','function oldMaterials(){')
  s=fix(s,'main.innerHTML=({materials,',`document.body.classList.toggle('desk',view==='home');document.body.classList.toggle('learnOnly',view==='lesson')
- main.innerHTML=({admin:studio.adminView,home:studio.dashboard,materials:studio.library,`)
+ main.innerHTML=({admin:studio.adminView,home:studio.dashboard,materials:studio.library,ets:studio.etsShelf,`)
  s=fix(s,"if(view==='progress'){chartView()",`if(view==='settings')main.insertAdjacentHTML('afterbegin',studio.settings())
  if(view==='progress'){main.insertAdjacentHTML('afterbegin',studio.totals());chartView()`)
  s=fix(s,'function driveSummary(){',`function driveSummary(){return studio.summary()}
@@ -85,7 +85,7 @@ for(const f of ['index.html','study/index.html','preptech/index.html']){
  s=fix(s,"view==='session'){playUI()", "view==='session'){playUI()")
  s=fix(s,'<nav></nav>','<nav aria-label="Module tools"></nav>')
  s=fix(s,"'Course','Words','Practice','Progress','About'","'Course','Library','Practice','Words'")
- s=fix(s,"icon(n.toLowerCase())+n,'#'+n.toLowerCase(),tab===n.toLowerCase()",`icon(n==='Library'?'course':n.toLowerCase())+n,n==='Library'?'#'+mode+'/materials':'#'+n.toLowerCase(),(view==='materials'?'library':tab)===n.toLowerCase()`)
+ s=fix(s,"icon(n.toLowerCase())+n,'#'+n.toLowerCase(),tab===n.toLowerCase()",`icon(n==='Library'?'course':n.toLowerCase())+n,n==='Library'?'#'+mode+'/materials':n==='ETS'?'#GRE/ets':'#'+n.toLowerCase(),(view==='materials'?'library':tab)===n.toLowerCase()`)
  const replaceBlock=(start,end,body)=>{
  const a=s.indexOf(start),b=s.indexOf(end,a+start.length)
  if(a<0||b<0)throw Error('Missing '+start)
@@ -98,6 +98,9 @@ for(const f of ['index.html','study/index.html','preptech/index.html']){
  s=fix(s,"if(a==='close')return","if(a.startsWith('skill'))return skillAction(a);if(['choosepath','advancepath','hearstep'].includes(a))return pathAction(a,n,button);if(a==='close')return")
  replaceBlock("if(a==='done'){","if(a==='save'||a==='learnword')","")
 
+ s=fix(s,"nav.map(n=>link(icon(", "(mode===GRE?['Course','Library','ETS','Practice','Words']:nav).map(n=>link(icon(")
+ s=fix(s,"'words','materials'].includes(arg)?arg:'course'","'words','materials'].includes(arg)||mode===GRE&&arg==='ets'?arg:'course'")
+ s=fix(s,"const paths={course:", "const paths={ets:'M4 4h16v16H4z M8 4v16 M12 9h5 M12 13h4',course:")
  s=fix(s,"n==='Library'?'course':n.toLowerCase()","n==='Library'?'words':n==='Words'?'pen':n.toLowerCase()")
 
  }
