@@ -21,6 +21,17 @@ async function legacy(key,route){
 const details=data=>({connected:true,records:data.tables.preptech_records.length,checkpoints:data.tables.vocatech_account_backup.length,version:data.version,created:data.date})
 const blocked=()=>result({error:'Sign in with Google on this device to resume sync.'},423)
 export async function account(req,route){
+ if(route==='account'){
+  let status
+  try{status=(await req.clone().json()).op==='status'}catch{}
+  if(status){
+   const user=login(req)
+   if(user)return result({connected:true,authenticated:true,records:0,checkpoints:0,version:0,verified:false,pair:false})
+   const nonce=randomBytes(32).toString('hex')
+   const key=value(req,'pt')
+   return result({connected:false,linked:!!key,nonce,admin:adminSession(req)},200,[cookie('challenge',nonce,600)])
+  }
+ }
  const user=login(req),key=value(req,'pt')
  try{
  if(route==='logout'){
