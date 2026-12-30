@@ -7,6 +7,7 @@ const triggers=schema.match(/CREATE TRIGGER[^]*?\nEND;/g)||[]
 const setup=triggers.reduce((s,q)=>s.replace(q,''),schema)
 const primary='progress/admin-v1.bin'
 const backup='progress/before-google-v1.bin'
+const resetPath='progress/site-reset-v1.bin'
 export const check=(ok,message='Progress verification failed.')=>{if(!ok)throw new Error(message)}
 const opts={access:'private',addRandomSuffix:false,contentType:'application/octet-stream'}
 let cached,reading
@@ -18,6 +19,11 @@ async function load(path){
  const data=unseal(Buffer.from(await new Response(r.stream).arrayBuffer()))
  check(data.path===path)
  return {data,etag:r.blob.etag,at:Date.now()}
+}
+async function remove(path){
+ const {del,get}=await import('@vercel/blob')
+ const r=await get(path,{access:'private',useCache:false})
+ if(r)await del(r.blob.url)
 }
 async function store(path,data,etag){
  const {put}=await import('@vercel/blob')
@@ -63,7 +69,19 @@ function open(data,verify=false){
  }catch(e){db.close();throw e}
 }
 export async function migrate(sub,snapshot){
+ const reset=(await load(resetPath))?.data
  const old=(await live(true)).data
+ if(reset){
+  if(old?.resetAt===reset.resetAt){check(old.sub===sub);return old}
+  if(old)await remove(primary)
+  await remove(backup)
+  const data={path:primary,owner:sub,sub,date:Date.now(),version:1,resetAt:reset.resetAt,tables:Object.fromEntries(tables.map(t=>[t,[]]))}
+  open(data,true).close()
+  await store(primary,data)
+  const verified=(await live(true)).data
+  check(isDeepStrictEqual(data,verified))
+  return verified
+ }
  if(old){check(old.sub===sub);return old}
  const source=await snapshot()
  if(!source){
@@ -94,6 +112,13 @@ export async function migrate(sub,snapshot){
  const verified=(await live(true)).data
  check(isDeepStrictEqual(active,verified))
  return verified
+}
+export async function resetAll(){
+ const marker=await load(resetPath)
+ await store(resetPath,{path:resetPath,resetAt:Date.now()},marker?.etag)
+ await remove(primary)
+ await remove(backup)
+ cached=null;reading=null
 }
 function database(db){
  return {prepare(sql){return {bind(...args){
