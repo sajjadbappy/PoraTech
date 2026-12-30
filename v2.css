@@ -138,19 +138,19 @@ details.lessonPack{padding:0;margin:18px 0}
 .driveBadge.needsSetup{border-color:#d18b4a60;background:#d18b4a18;color:#8b5417}
 .driveFolders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .driveFolder{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:11px;padding:11px 12px}
-.driveFolder[href],.drivePublicFolder{color:var(--fg);text-decoration:none}
-.driveFolder[href]:hover,.drivePublicFolder:hover{border-color:var(--blue)}
+.driveFolder[href]{color:var(--fg);text-decoration:none}
+.driveFolder[href]:hover{border-color:var(--blue)}
 .driveFolder span{overflow-wrap:anywhere}
 .driveFolder strong{flex:none;font-size:.84rem}
 .drivePublicLinks{margin:0 0 16px}
 .drivePublicLinks h2{margin-bottom:4px}
 .drivePublicLinks p{margin:0 0 10px;color:var(--dim)}
-.drivePublicLinks>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.drivePublicFolder{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:11px;padding:11px 12px}
-.drivePublicFolder span{overflow-wrap:anywhere}
-.drivePublicFolder strong{flex:none;font-size:.84rem}
+.driveEmbed{border:1px solid var(--line);border-radius:12px;margin:8px 0;overflow:hidden}
+.driveEmbed summary{cursor:pointer;font-weight:650;padding:12px}
+.driveEmbed iframe{display:block;width:100%;height:580px;border:0;background:#fff}
+.driveOpen{display:block;border-top:1px solid var(--line);padding:10px 12px;font-size:.9rem}
 .driveFolder .driveIssue,.driveError{color:#a43525}
 .driveSetup{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--soft)}
 .driveSetup p{margin:6px 0 10px;color:var(--dim);line-height:1.5}
 .driveError{margin:14px 0}
-@media(max-width:500px){.driveHead{display:block}.driveBadge{display:inline-block;margin-top:12px}.driveFolders,.drivePublicLinks>div{grid-template-columns:1fr}}
+@media(max-width:500px){.driveHead{display:block}.driveBadge{display:inline-block;margin-top:12px}.driveFolders{grid-template-columns:1fr}.driveEmbed iframe{height:500px}}
