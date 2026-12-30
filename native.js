@@ -688,3 +688,4 @@ document.addEventListener('click',async ev=>{
 addEventListener('pagehide',()=>{for(const m of dialog.querySelectorAll('audio,video'))m.pause()})
 return {dashboard,stats,adminView,isOwner:()=>isAdmin,totals,settings,summary,rows,row,library:libraryView,playing:()=>[...dialog.querySelectorAll('audio,video')].some(m=>!m.paused)}
 })()
+
