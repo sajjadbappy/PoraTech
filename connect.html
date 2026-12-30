@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Account · PoraTech</title>
+<style>
+:root{color-scheme:light dark;--ink:#16273a;--paper:#f6f8fc;--blue:#235ace}
+@media(prefers-color-scheme:dark){:root{--ink:#ecf2ff;--paper:#101827;--blue:#9cbcff}}
+body{max-width:27rem;margin:10vh auto;padding:0 1.4rem;color:var(--ink);background:var(--paper);font:1rem/1.6 system-ui}
+h1{font-size:1.8rem;line-height:1.18;letter-spacing:-.04em;margin:2rem 0 .8rem}a,button{color:var(--blue);font:inherit}button{background:none;border:0;cursor:pointer;padding:.7rem 0}output{display:block;margin-bottom:1.2rem}summary{cursor:pointer}details{margin:2rem 0;font-size:.92rem}#continue{display:inline-block;padding:.7rem 1.2rem;background:#235ace;color:white;border-radius:.7rem;text-decoration:none}small{display:block;margin-top:1rem}input{font:inherit;max-width:90%;padding:.5rem}
+</style>
+<a href="/study/#home">PoraTech</a>
+<h1 id="title">Study account</h1>
+<output id="msg" role="status">Checking this browser…</output>
+<button id="logout" hidden>Sign out on this device</button><div id="signinGoogle"></div>
+<section id="ready" hidden><a id="continue" href="/study/#home">Continue studying →</a><small id="counts"></small><p>Open the study home on both devices to check automatic sync. Keep both online until each confirms the exchange.</p></section>
+<details id="fallback" hidden><summary>Learner sign-in & account access</summary>
+<div id="existing" hidden><p>This browser is already linked. Finish the switch above or keep studying with your existing account.</p><a href="/study/#home">Back to study</a></div>
+<section id="join" hidden>
+<p>Use your existing study account. Approve this browser once to sync for 90 days.</p>
+<button id="signin">Continue with ChatGPT</button>
+<details><summary>Use a private code instead</summary>
+<p><a target="_blank" rel="noreferrer" href="https://preptech.solidwoodpecker1024.chatgpt.site/vercel">Get a private code</a></p>
+<form id="form"><label>Paste the five-minute code<input id="code" type="password" autocomplete="off" required maxlength="70"></label><button>Link this browser</button></form>
+<p>Use a fresh code for each browser. Your study records stay in the existing PoraTech account. Linking lasts 90 days unless revoked.</p></details></section>
+
+</details>
+<script>
+const el=id=>document.getElementById(id)
+const tell=s=>el('msg').textContent=s
+const call=async body=>{
+ const r=await request('account',body),data=await r.json()
+ if(!r.ok)throw Error(data.error||'Try again online.')
+ return data
+}
+function ready(data){
+ el('title').textContent='Google connected'
+ el('logout').hidden=false
+ tell((data.verified?'Backup verified. ':'Backup verification pending. Keep your local files. ')+(data.pair?'Two browsers exchanged sync records.':'Automatic sync is ready. Open the study app on both devices to check the exchange.'))
+ el('counts').textContent=data.records+' study records · '+data.checkpoints+' Word Smart backup entries · Revision '+data.version
+ el('continue').href='/study/#home'
+ el('signinGoogle').replaceChildren()
+ el('fallback').hidden=true
+ el('ready').hidden=false
+}
+async function check(){
+ const data=await call({op:'status'})
+ if(data.connected)return ready(data)
+ el('logout').hidden=!(data.linked||data.admin)
+ el('fallback').hidden=false
+ el('existing').hidden=!data.linked
+ el('join').hidden=data.linked
+ if(data.linked&&!data.admin){
+ el('title').textContent='Study account linked'
+ tell('Your progress syncs with your linked account.')
+ el('existing').innerHTML='<a href="/study/#settings">Personal settings</a>'
+ el('fallback').open=true
+ }else tell(data.admin?'Your Drive session is active. Sign in below for study sync and backup verification.':'Use Google for the administrator account or choose learner sign-in below.')
+ if(!data.linked&&!data.admin)el('fallback').open=true
+ const script=document.createElement('script')
+ script.src='https://accounts.google.com/gsi/client'
+ script.onerror=()=>tell('Google sign-in could not load. Open this page in your regular browser while online.')
+ script.onload=()=>{
+ google.accounts.id.initialize({client_id:'YOUR_CLIENT_ID.apps.googleusercontent.com',nonce:data.nonce,auto_select:false,callback:async answer=>{
+ el('signinGoogle').hidden=true
+ tell('Checking your Google account and verifying your backup…')
+ try{
+ await call({op:'google',jwt:answer.credential})
+ const checked=await call({op:'status'})
+ if(!checked.connected)throw Error('Allow cookies on this site and reload.')
+ ready(checked)
+ }catch(e){tell(e.message);el('signinGoogle').hidden=false}
+ }})
+ google.accounts.id.renderButton(el('signinGoogle'),{theme:'outline',size:'large',text:'signin_with'})
+ }
+ document.head.append(script)
+}
+el('logout').onclick=async()=>{
+ if(!confirm('Wait for sync before signing out. Offline files stay on this device.'))return
+ try{
+ if(!(await request('logout')).ok)throw Error()
+ try{localStorage.removeItem('pora.check');localStorage.setItem('pora.signedout',String(Date.now()))}catch{}
+ location.replace('/connect.html?signedout=1')
+ }catch{tell('Could not sign out. Check your connection and retry.')}
+}
+const by=id=>document.getElementById(id)
+const request=(path,body={})=>fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json','x-preptech':'1'},body:JSON.stringify(body),cache:'no-store'})
+function fail(){by('msg').textContent='Unable to reach PoraTech. Check your connection and refresh.'}
+by('form').onsubmit=async e=>{e.preventDefault()
+ try{const code=by('code').value.trim();by('code').value=''
+ if(!/^[a-f0-9]{64}$/.test(code)){by('msg').textContent='Copy the complete code.';return}
+ by('msg').textContent='Linking…'
+ const r=await request('redeem',{code})
+ if(r.status===401){by('msg').textContent='Invalid or expired code. Create a new one.';return}
+ if(!r.ok)throw Error()
+ await check()}catch{fail()}}
+const key='pora.login.v1',account='https://preptech.solidwoodpecker1024.chatgpt.site/vercel'
+const home=path=>/^\/(?:study\/(?:connect)?)?(?:#[a-zA-Z0-9._\/-]+)?$/.test(path||'')?path:'/study/#home'
+by('signin').onclick=()=>{
+ try{
+ if(location.origin!=='https://poratech.vercel.app'){location.assign('https://poratech.vercel.app/connect.html');return}
+ const state=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+ const from=home(new URLSearchParams(location.search).get('from'))
+ sessionStorage.setItem(key,JSON.stringify({state,from,at:Date.now()}))
+ location.assign(account+'?state='+state)
+ }catch{fail()}
+}
+async function start(){
+ if(!location.hash)return check()
+ const args=new URLSearchParams(location.hash.slice(1))
+ history.replaceState(null,'','/connect.html')
+ const saved=JSON.parse(sessionStorage.getItem(key)||'null')
+ const code=args.get('code')
+ if(!saved||!saved.state||args.get('state')!==saved.state||Date.now()-saved.at>900000||!/^[a-f0-9]{64}$/.test(code||'')){
+ await check();by('msg').textContent='Sign-in expired. Start again in this tab.';return
+ }
+ sessionStorage.removeItem(key)
+ by('msg').textContent='Connecting your study account…'
+ const current=await request('preptech')
+ if(current.ok)return check()
+ if(current.status!==401)throw Error()
+ const r=await request('redeem',{code})
+ if(r.status===401){await check();by('msg').textContent='Approval expired. Sign in again.';return}
+ if(!r.ok)throw Error()
+ const verify=await request('preptech')
+ if(!verify.ok||!(await verify.json()).owner)throw Error()
+ location.replace('/connect.html')
+}
+start().catch(fail)
+</script></html>
