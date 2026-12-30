@@ -76,7 +76,7 @@ async function readLibrary(force=false){
    await store2('catalog','private4',collection)
   }else if(!collection&&r.roots)collection={ids:r.roots,rows:[]}
   if(started&&!dialog.open&&view==='lesson')paintMaterials()
-  if(started&&!dialog.open&&['admin','home','materials','settings'].includes(view))render(false)
+  if(started&&!dialog.open&&['admin','home','materials','settings','course'].includes(view))render(false)
  }catch(err){if(force||['materials','admin','settings'].includes(view))info(err.message)}
  finally{checking=false}
 }
@@ -464,19 +464,26 @@ const etsBooks=[{"name":"Official Guide · Fourth Edition","id":"19tyh7g-v4ssou"
 ["Mixed 3 · Answers",["1d7kowq-17u350k","13qawn-wg7ko5","naoj3i-1mfd6ho","11rwweq-1x23qhk"]],
 ["Mixed 3 · Explanations",["u3l8of-nq5dk9"]],
 ["Analytical writing",["1n5l92k-qxht3i","6wem07-15a3551","1j1yw1q-t0z638","3n6emh-dtnuon"]]]}]
+const etsSourceTags=["ueqhib-j3rugd","1r424tw-1rpja7u","1kds8y3-17lc62t","1bt4z2x-1wrmy0b","1ajcrip-39zfnz"]
 function etsBook(r){
- return r[0]==='GRE'&&r[4]==='PDF'&&etsBooks.find(b=>b.id===fileTag(fileNameKey(r[2])))
+ if(r[0]!=='GRE'||r[4]!=='PDF')return
+ const idx=etsSourceTags.indexOf(fileTag(r[1]))
+ return idx<0?etsBooks.find(b=>b.id===fileTag(fileNameKey(r[2]))):etsBooks[idx]
 }
-function etsShelf(){
+let guidesExpanded=false
+function etsShelf(course=false){
  if(mode!=='GRE')return ''
- const list=rows(),items=etsBooks.map(b=>{
-  const r=list.find(x=>etsBook(x)===b)
-  if(!r)return ''
-  const count=b.parts.filter((_,i)=>get('mark:ets.'+r[1]+'.'+i)).length
-  return '<button class="item2 drive-file" data-pt="open:'+e(r[1])+'"><span class="chip2 PDF">Book</span><span>'+e(b.name)+note(count+' / '+b.parts.length+' sections · '+(label(r)||'Start reading'))+'</span><span>›</span></button>'
+ const list=rows(),items=[0,2,1,3,4].map(i=>{
+  const b=etsBooks[i],matches=list.filter(x=>etsBook(x)===b)
+  const r=matches.find(x=>cached(x[1]))||matches.find(x=>files.has(x[1])||memberFiles.has(x[1]))||matches[0]
+  const count=r?b.parts.filter((_,j)=>get('mark:ets.'+r[1]+'.'+j)).length:0
+  const caption=r?count+' / '+b.parts.length+' sections'+(cached(r[1])?' · Offline':pos(r[1]).at?' · Page '+pos(r[1]).at:''):isAdmin?'Select original PDF':'Unavailable in your library'
+  const attr=r?'data-pt="open:'+e(r[1])+'"':isAdmin?'data-pt="etspick:'+i+'"':'disabled'
+  return '<button type="button" '+attr+' style="display:flex;align-items:center;text-align:left;gap:12px;white-space:normal;width:100%;border:1px solid var(--line);border-radius:12px;padding:13px;background:var(--soft);color:var(--fg)"><span style="flex:1;min-width:0">'+e(b.name)+note(caption)+'</span><span aria-hidden="true">'+(r?'›':isAdmin?'+':'')+'</span></button>'
  }).join('')
- const empty=isAdmin?'Connect the GRE library or select the original ETS PDFs.':'No ETS guides available in your connected library.'
- return panel('<h2>ETS official guides</h2>'+(items||note(empty))+(isAdmin?action('files','Add PDFs','outline'):''))
+ const open=!course||guidesExpanded
+ return panel((course?'<button type="button" class="tint" style="width:100%" data-pt="etsmenu" aria-controls="etsList" aria-expanded="'+open+'">ETS Official Guides <span aria-hidden="true">'+(open?'−':'+')+'</span></button>':'<h2>ETS Official Guides</h2>')+
+ '<div id="etsList" '+(open?'':'hidden')+' style="display:grid;gap:8px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))">'+items+'</div>')
 }
 function etsRead(s){
  const result={}
@@ -669,12 +676,14 @@ function kind(mime,name){
  if(mime.startsWith('video/')||/\.(mp4|mkv|mov|webm|m4v)$/i.test(name))return 'Video'
 }
 function make(ex,id,name,path,type){let r=[ex,id,name.slice(0,350),path.slice(-350),type];return [...r,matchTopics(r)]}
-async function pick(isFolder){
+async function pick(isFolder,guide=null){
  const input=document.createElement('input');input.type='file';input.multiple=true;input.accept='application/pdf,audio/*,video/*'
+ if(guide){input.multiple=false;input.accept='application/pdf'}
  if(isFolder)input.webkitdirectory=true
  input.onchange=async()=>{
  let first,who=P.owner;group2=''
  for(const file of input.files){
+ if(guide&&fileTag(fileNameKey(file.name))!==guide.id)return toast('Select the original file for '+guide.name+'.')
  const k=kind(file.type,file.name);if(!k)continue
  const path=file.webkitRelativePath.split('/').slice(0,-1).join('/'),ex=/ielts/i.test(path+' '+file.name)?IELTS:/gre\b/i.test(path)?GRE:mode
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode([file.name,file.size,file.lastModified].join('|')))
@@ -1020,6 +1029,14 @@ document.addEventListener('click',async ev=>{
  const target=ev.target.closest('[data-pt]');if(!target)return
  let [op,id]=target.dataset.pt.split(':')
  try{
+ if(op==='etsmenu'){
+  guidesExpanded=!guidesExpanded
+  d('etsList').hidden=!guidesExpanded
+  target.setAttribute('aria-expanded',String(guidesExpanded))
+  target.querySelector('span').textContent=guidesExpanded?'−':'+'
+  return
+ }
+ if(op==='etspick'&&isAdmin&&etsBooks[+id])return pick(false,etsBooks[+id])
  if(op==='reloadlist'){await readLibrary();return}
  if(op==='profile'&&!isAdmin&&remote?.key){
   const name=prompt('Display name visible to the library administrator',remote.name||'')
@@ -1044,6 +1061,6 @@ document.addEventListener('click',async ev=>{
  }catch(err){info(err.message)}
 })
 addEventListener('pagehide',()=>{for(const m of dialog.querySelectorAll('audio,video'))m.pause()})
-return {dashboard,stats,adminView,isOwner:()=>isAdmin,totals,settings,summary,rows,row,library:libraryView,playing:()=>[...dialog.querySelectorAll('audio,video')].some(m=>!m.paused)}
+return {etsShelf,dashboard,stats,adminView,isOwner:()=>isAdmin,totals,settings,summary,rows,row,library:libraryView,playing:()=>[...dialog.querySelectorAll('audio,video')].some(m=>!m.paused)}
 })()
 

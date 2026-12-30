@@ -69,7 +69,7 @@ function journey(){
  return '<div class="pathWrap"><div class="pathTop">'+line('<h1>'+mode+(mode===GRE?'':' Academic')+'</h1>'+mut(count+' of '+max+' steps'))+'<progress aria-label="Steps complete" max="'+max+'" value="'+count+'"></progress></div>'+
  '<section class="pathNext">'+(i==null?'<small>Course complete</small><h2>Ready for a timed test?</h2>'+link('Open practice','#'+mode+'/practice','primary'):
  '<small>'+esc(units[i][1])+' · '+(extra?'Skill practice':levels[k])+'</small><h2>'+esc(extra?extra[2]:unitName(i,k))+'</h2>'+link((count||get('resume:'+mode)?'Continue':'Start learning')+' →','#'+routeFor(i),'primary'))+'</section>'+
- starters().map(g=>'<details class="pathGroup" '+(ids(g).includes(i)?'open':'')+'><summary>'+esc(group(g))+'</summary>'+ids(g).map(j=>{
+ studio.etsShelf(true)+starters().map(g=>'<details class="pathGroup" '+(ids(g).includes(i)?'open':'')+'><summary>'+esc(group(g))+'</summary>'+ids(g).map(j=>{
  const done=pathFinished(j),n=score(j)
  return '<a class="pathRow '+(i===j?'now':'')+'" href="#'+routeFor(j)+'"><span class="pathNo">'+(done?'✓':String(list.indexOf(j)+1).padStart(2,'0'))+'</span><span>'+esc(units[j][1])+'</span><small>'+(done?'Complete':n?n+' / '+total(j):i===j?'Up next':'')+'</small><span aria-hidden="true">›</span></a>'
  }).join('')+'</details>').join('')+officialWork()+'</div>'
