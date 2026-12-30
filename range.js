@@ -26,3 +26,4 @@ self.addEventListener('fetch',event=>{
  return new Response(body,{headers,status:asked?206:200})
  })())
 })
+
