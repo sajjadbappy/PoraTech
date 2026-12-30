@@ -109,6 +109,12 @@ for(const f of ['index.html','study/index.html','preptech/index.html']){
  fs.writeFileSync(file,s)
 }
 fs.writeFileSync('public/connect.html',fix(get('public/connect.html'),'</head>',resetScript+'</head>'))
-fs.writeFileSync('public/sw.js',fix(get('public/sw.js'),"'/study','/study/index.html'","'/study','/study/connect','/study/index.html'"))
+let sw=fix(get('public/sw.js'),"'/study','/study/index.html'","'/study','/study/connect','/study/index.html'")
+sw=fix(sw,'if(shellResponse(saved,pageURL))return saved;','if(self.navigator?.onLine===false&&shellResponse(saved,pageURL))return saved;')
+sw=fix(sw,`}catch(e){}
+      return new Response('Connect once to restore PoraTech offline. The app will check for updates automatically.',{status:503});`,`}catch(e){}
+      if(shellResponse(saved,pageURL))return saved;
+      return new Response('Connect once to restore PoraTech offline. The app will check for updates automatically.',{status:503});`)
+fs.writeFileSync('public/sw.js',sw)
 fs.appendFileSync('public/sw.js','\n'+get('range.js'))
 fs.copyFileSync('sources-v1.bin','public/study/sources-v1.bin')

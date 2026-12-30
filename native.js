@@ -42,15 +42,10 @@ function adminView(){
  if(!isAdmin)return panel('<h1>Account</h1>'+link('Personal settings','#settings','tint')+link('Sign in','/connect.html','outline'))
  const r=remote||{}
  const roots=Array.isArray(r.roots)?r.roots:[]
- const ready=roots.length===4&&roots.every(safe)
- const folders=labels4.map((name,i)=>{
-  const id=roots[i]
-  return safe(id)
-   ?'<a class="driveFolder" href="https://drive.google.com/drive/folders/'+e(id)+'" target="_blank" rel="noopener noreferrer"><span>'+e(name)+'</span><strong>Open folder ↗</strong></a>'
-   :'<div class="driveFolder"><span>'+e(name)+'</span><strong class="driveIssue">Folder not configured</strong></div>'
- }).join('')
- return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · PUBLIC LINKS</span><h1>Google Drive folders</h1><p>Visitors open these folders directly in Google Drive.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'IDs configured':'Check folders')+'</span></div>'+
- '<div class="driveFolders">'+folders+'</div>'+
+ const viewer=publicDriveViewer(roots,mode==='IELTS'?3:2)
+ const ready=!!viewer
+ return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · BUILT-IN VIEWER</span><h1>Google Drive</h1><p>Browse live folder contents here or open a folder in Drive.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'Folders configured':'Check folders')+'</span></div>'+
+ (viewer||'<p class="driveError">Drive folder IDs are missing or invalid. Check PORA_ROOTS in Vercel.</p>')+
  '<section class="driveSetup"><strong>Enable public viewing</strong><p>For each folder, open Share in Google Drive and set General access to <b>Anyone with the link</b> and role <b>Viewer</b>. Verify the files inside are accessible.</p></section>'+
  '<p class="driveError">Anyone with a folder link can access its contents outside PoraTech. PoraTech learner blocks cannot restrict public Drive access.</p>')+roster(r)
 }
@@ -125,6 +120,11 @@ addEventListener('hashchange',()=>{if(/(materials|admin|settings)$/.test(locatio
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRead>60000)readLibrary()})
 
 const labels4=['PrepSwift+','GregMAT+','GRE','IELTS']
+function publicDriveViewer(roots,defaultIndex){
+ if(!Array.isArray(roots)||roots.length!==4||!roots.every(safe))return ''
+ return '<section class="drivePublicLinks"><h2>Shared Drive files</h2><p>Browse live folders here, or open a folder in Google Drive.</p>'+
+ labels4.map((name,i)=>'<details class="driveEmbed" '+(i===defaultIndex?'open':'')+'><summary>'+e(name)+'</summary><iframe src="https://drive.google.com/embeddedfolderview?id='+e(roots[i])+'#list" title="'+e(name)+' shared Google Drive folder" loading="lazy" referrerpolicy="no-referrer"></iframe><a class="driveOpen" href="https://drive.google.com/drive/folders/'+e(roots[i])+'" target="_blank" rel="noopener noreferrer">Open folder in Google Drive</a></details>').join('')+'</section>'
+}
 function officialETS(r){
  return r[0]==='GRE'||r[0]===2
   ?/(?:\bETS\b|Educational Testing Service|Official\s*(?:GRE|Guide)|GRE\s*Official|Power.?Prep)/i.test(r[2]+' '+r[3])
@@ -307,8 +307,7 @@ function libraryView(){
  if(group2&&!rows().some(r=>r[0]===mode&&r[3].split('/')[0]===group2))group2=''
  const list=subset4(rows()).filter(r=>r[0]===mode),folders=[...new Set(list.map(r=>r[3]))].sort()
  if(!folders.includes(folder))folder=''
- const roots=Array.isArray(remote?.roots)?remote.roots:[]
- const publicFolders=roots.length===4&&roots.every(safe)?'<section class="drivePublicLinks"><h2>Shared Drive files</h2><p>Live folders from Google Drive. Choose a folder to browse; open it in Drive if a file does not preview here.</p>'+labels4.map((name,i)=>'<details class="driveEmbed" '+(i===(mode==='GRE'?2:3)?'open':'')+'><summary>'+e(name)+'</summary><iframe src="https://drive.google.com/embeddedfolderview?id='+e(roots[i])+'#list" title="'+e(name)+' shared Google Drive folder" loading="lazy" referrerpolicy="no-referrer"></iframe><a class="driveOpen" href="https://drive.google.com/drive/folders/'+e(roots[i])+'" target="_blank" rel="noopener noreferrer">Open folder in Google Drive</a></details>').join('')+'</section>':''
+ const publicFolders=publicDriveViewer(remote?.roots,mode==='GRE'?2:3)
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
  ${publicFolders}
  ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
