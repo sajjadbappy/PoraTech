@@ -182,7 +182,7 @@ async function activate4(){
 }
 addEventListener('hashchange',activate4)
 function preview4(r,el){
- if(memberFiles.has(r[1])||!safe(r[1])||r[1].startsWith('local_')||cached(r[1])||authorized()||!navigator.onLine)return false
+ if(sharedGuideIds.includes(r[1])||memberFiles.has(r[1])||!safe(r[1])||r[1].startsWith('local_')||cached(r[1])||authorized()||!navigator.onLine)return false
  const frame=document.createElement('iframe')
  frame.src='https://drive.google.com/file/d/'+r[1]+'/preview'
  frame.title=r[2];frame.allowFullscreen=true;frame.referrerPolicy='no-referrer'
@@ -254,7 +254,7 @@ P.subscribe(init2);queueMicrotask(init2)
 function update(){if(started&&view==='lesson'&&!dialog.open)paintMaterials();if(started&&!dialog.open&&!modal.open&&!run&&['home','materials','course','ets'].includes(view)&&!document.activeElement?.matches('textarea,input,select'))render(false)}
 function rows(){
  const merged=new Map()
- for(let list of [isAdmin?originalRows():[],isAdmin?library:[],Array.from(files.values(),x=>x.row),disk,isAdmin?collection?.rows||[]:memberRows()])for(let r of list)if(validDriveRow(r))merged.set(r[1],r)
+ for(let list of [sharedGuideRows(),isAdmin?originalRows():[],isAdmin?library:[],Array.from(files.values(),x=>x.row),disk,isAdmin?collection?.rows||[]:memberRows()])for(let r of list)if(validDriveRow(r))merged.set(r[1],r)
  return [...merged.values()]
 }
 const pos=id=>get('note:pos.'+id)||{}
@@ -464,6 +464,11 @@ const etsBooks=[{"name":"Official Guide · Fourth Edition","id":"19tyh7g-v4ssou"
 ["Mixed 3 · Answers",["1d7kowq-17u350k","13qawn-wg7ko5","naoj3i-1mfd6ho","11rwweq-1x23qhk"]],
 ["Mixed 3 · Explanations",["u3l8of-nq5dk9"]],
 ["Analytical writing",["1n5l92k-qxht3i","6wem07-15a3551","1j1yw1q-t0z638","3n6emh-dtnuon"]]]}]
+const sharedGuideIds=/* ETS_LINKS */[]
+function sharedGuideRows(){
+ if(!remote||remote.blocked)return []
+ return sharedGuideIds.flatMap((id,i)=>id&&safe(id)?[make(GRE,id,etsBooks[i].name+'.pdf','GRE/ETS Official Guides','PDF')]:[])
+}
 const etsSourceTags=["ueqhib-j3rugd","1r424tw-1rpja7u","1kds8y3-17lc62t","1bt4z2x-1wrmy0b","1ajcrip-39zfnz"]
 function etsBook(r){
  if(r[0]!=='GRE'||r[4]!=='PDF')return
@@ -476,11 +481,11 @@ function etsShelf(){
   const b=etsBooks[i],matches=list.filter(x=>etsBook(x)===b)
   const r=matches.find(x=>cached(x[1]))||matches.find(x=>files.has(x[1])||memberFiles.has(x[1]))||matches[0]
   const count=r?b.parts.filter((_,j)=>get('mark:ets.'+r[1]+'.'+j)).length:0
-  const caption=r?count+' / '+b.parts.length+' sections'+(cached(r[1])?' · Offline':pos(r[1]).at?' · Page '+pos(r[1]).at:''):isAdmin?'Select original PDF':'Unavailable in your library'
+  const caption=r?count+' / '+b.parts.length+' sections'+(cached(r[1])?' · Offline':pos(r[1]).at?' · Page '+pos(r[1]).at:''):isAdmin?'Select original PDF':remote?.blocked?'Library access blocked':!navigator.onLine?'Connect once to download':!remote?'Checking library…':'Guide not found'
   const attr=r?'data-pt="open:'+e(r[1])+'"':isAdmin?'data-pt="etspick:'+i+'"':'disabled'
   return '<button type="button" '+attr+' style="display:flex;align-items:center;text-align:left;gap:12px;white-space:normal;width:100%;border:1px solid var(--line);border-radius:12px;padding:13px;background:var(--soft);color:var(--fg)"><span style="flex:1;min-width:0">'+e(b.name)+note(caption)+'</span><span aria-hidden="true">'+(r?'›':isAdmin?'+':'')+'</span></button>'
  }).join('')
- return panel('<h2>ETS Official Guides</h2><div id="etsList" style="display:grid;gap:8px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))">'+items+'</div>')
+ return panel(line('<h2>ETS Official Guides</h2>'+action('reloadlist','Refresh','outline'))+'<div id="etsList" style="display:grid;gap:8px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))">'+items+'</div>')
 }
 function etsRead(s){
  const result={}
@@ -815,6 +820,12 @@ async function source(r,download=false){
  const id=r[1]
  if(files.has(id))return files.get(id).file
  if(cached(id)){const copy=await store2('files',id);if(copy)return copy}
+ if(sharedGuideIds.includes(id)&&!remote?.blocked){
+  const res=await callLibrary('media',{id,guide:true})
+  const blob=await res.blob()
+  if(await blob.slice(0,5).text()!=='%PDF-')throw Error('Drive did not return a PDF.')
+  return blob
+ }
  if(memberFiles.has(id)){
  const x=memberFiles.get(id)
  if(!download&&x[5]&&/^(video|audio)\/[\w.+-]+$/.test(x[4])&&navigator.serviceWorker?.controller){
@@ -1020,7 +1031,14 @@ async function openFile(id,fromStep=false){
  else if(pdf)await mountBook(r,d('media2'),serial,target)
  else if(['Audio','Video'].includes(r[4]))await mountMedia(r,d('media2'),serial)
  else throw Error('Open this file in Google Drive.')
- }catch(err){if(serial===session){d('media2').textContent='This file could not be opened.';info(err.message)}}
+ }catch(err){if(serial===session){if(sharedGuideIds.includes(id)&&!remote?.blocked&&navigator.onLine){
+ const frame=document.createElement('iframe')
+ frame.src='https://drive.google.com/file/d/'+id+'/preview';frame.title=r[2];frame.allowFullscreen=true
+ frame.style.cssText='border:0;width:100%;height:62dvh'
+ const link=document.createElement('a');link.href='https://drive.google.com/file/d/'+id+'/view';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open in Google Drive'
+ d('media2').replaceChildren(frame,link)
+ info('Drive preview · Interactive reading is currently unavailable.')
+ }else{d('media2').textContent='This file could not be opened.';info(err.message)}}}
 }
 document.addEventListener('click',async ev=>{
  const target=ev.target.closest('[data-pt]');if(!target)return

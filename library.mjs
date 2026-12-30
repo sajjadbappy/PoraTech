@@ -1,3 +1,21 @@
+import {createHash} from 'node:crypto'
+const guideHashes=["132de2eaf00e9eb33b2dac8b82260f3b4595e16883f1726e73f8d5f763afaf51","0b223c2b9d16ae1adb2fff22d775ca3fcdbb6abe921f328dd06b0a3f42354e4d","aab9e54dac0deec9e9de8cce70356c1396f18297315868285432f2086c3e662d","c5153f7290735dd4e56f615988d826549b17b48a1d7a43bdddc9a871de038932","566f817f77fa7f5417dd15d48bcfe23d0204e1c2ec0fb518e8c0c99d70bcd541"]
+async function publicGuide(id){
+ if(!validDriveId(id)||!guideHashes.includes(createHash('sha256').update(id).digest('hex')))return null
+ const key=process.env.GOOGLE_DRIVE_API_KEY?.trim()
+ const urls=['https://drive.usercontent.google.com/download?id='+id+'&export=download']
+ if(key)urls.unshift('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+encodeURIComponent(key))
+ for(const url of urls){
+  try{
+   const res=await fetch(url,{signal:AbortSignal.timeout(30000),cache:'no-store'})
+   if(res.ok&&/^application\/(pdf|octet-stream)/i.test(res.headers.get('content-type')||'')){
+    return new Response(res.body,{headers:{'Content-Type':'application/pdf','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}})
+   }
+   await res.body?.cancel()
+  }catch{}
+ }
+ return null
+}
 import {seal,unseal,mac,eq,login,value} from './storage.mjs'
 const origin='https://poratech.vercel.app',client='YOUR_CLIENT_ID.apps.googleusercontent.com',scope='https://www.googleapis.com/auth/drive.readonly'
 const names=['PrepSwift+','GregMAT+','GRE','IELTS'],path='library/state-v1.bin'
@@ -225,6 +243,10 @@ export async function library(req,cron=false){
  return reply({ok:true})
  }
  if(op==='media'){
+ if(!b.range&&b.guide===true){
+  const pdf=await publicGuide(b.id)
+  if(pdf)return pdf
+ }
  const row=data.rows.find(x=>x[1]===b.id&&eligible(data,x))
  if(!row||!data.refresh||data.failed?.includes(names[row[0]]))return reply({},403)
  if(b.range&&!/^bytes=\d+-\d+$/.test(b.range))return reply({},400)
