@@ -114,12 +114,17 @@ async function manage(op,id){
 function memberRows(){
  return [...memberFiles.values()].map(([i,id,name,path,mime])=>make(fromRoot(i,name,path),id,name,path,kind(mime,name)||'Other'))
 }
-setInterval(()=>{if(isAdmin||P.owner!=='guest')readLibrary()},900000)
+setInterval(()=>readLibrary(),900000)
 addEventListener('online',()=>readLibrary())
 addEventListener('hashchange',()=>{if(/(materials|admin|settings)$/.test(location.hash)&&Date.now()-lastRead>60000)readLibrary()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRead>60000)readLibrary()})
 
 const labels4=['PrepSwift+','GregMAT+','GRE','IELTS']
+function officialETS(r){
+ return r[0]==='GRE'||r[0]===2
+  ?/(?:\bETS\b|Educational Testing Service|Official\s*(?:GRE|Guide)|GRE\s*Official|Power.?Prep)/i.test(r[2]+' '+r[3])
+  :false
+}
 function fromRoot(i,name,path){
  if(i===3)return IELTS
  if(i===1&&/^GregMAT\+\/(?:\d+\.\s*)?IELTS\b/i.test(path+'/'+name))return IELTS
@@ -274,7 +279,7 @@ function dashboard(){
  <div class="split2">${panel('<h2>Today’s plan</h2>'+plan())}${panel('<h2>Study time</h2><div id="today2"></div>'+link('View progress','#'+mode+'/progress'))}</div>
  ${panel(line('<h2>My library</h2>'+flex(link('GRE','#GRE/materials','tint')+link('IELTS','#IELTS/materials','tint')))+(r.length?r.slice(0,4).map(row).join(''):note('Read a PDF, play a lecture or practise with a listening track.'))+controls())}`
 }
-function controls(){if(!isAdmin)return P.owner==='guest'?link('Sign in to view materials','/connect.html','outline'):learnerProfile()
+function controls(){if(!isAdmin)return learnerProfile()
  return `<div class="bar2">${link('Admin','#admin','primary')}${action('files','Open files','outline')}${action('folder','Open folder')}</div>`}
 function totals(){
  const list=rows(),done=list.filter(r=>get('mark:resource.'+r[1]))
@@ -290,15 +295,15 @@ function settings(){
  (isAdmin?link('Drive & learners','#admin','outline'):'')))+learnerProfile()
 }
 function results(){
- let list=subset4(rows()).filter(r=>r[0]===mode&&(filter==='All'||filter===r[4]||filter==='Offline'&&cached(r[1])||filter==='Reviewed'&&get('mark:resource.'+r[1]))&&(!folder||folder===r[3])&&q.toLowerCase().split(/\s+/).every(w=>(r[2]+' '+r[3]).toLowerCase().includes(w))).sort((a,b)=>(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}))
- return (remote?.partial?note('Some folders could not refresh. Try again later.'):'')+note(list.length?list.length+' files':remote?.blocked?'Library access is blocked.':P.owner==='guest'&&!isAdmin?'Sign in to see shared files.':'No matching files.')+list.slice(0,limit).map(row).join('')+(limit<list.length?action('more','Show more'):'')
+ let list=subset4(rows()).filter(r=>r[0]===mode&&(filter==='All'||filter===r[4]||filter==='Official ETS'&&officialETS(r)||filter==='Offline'&&cached(r[1])||filter==='Reviewed'&&get('mark:resource.'+r[1]))&&(!folder||folder===r[3])&&q.toLowerCase().split(/\s+/).every(w=>(r[2]+' '+r[3]).toLowerCase().includes(w))).sort((a,b)=>mode==='GRE'?Number(officialETS(b))-Number(officialETS(a))||(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}):(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}))
+ return (remote?.partial?note('Some folders could not refresh. Try again later.'):'')+note(list.length?list.length+' files':remote?.blocked?'Library access is blocked.':'No matching files.')+list.slice(0,limit).map(row).join('')+(limit<list.length?action('more','Show more'):'')
 }
 function libraryView(){
  if(group2&&!rows().some(r=>r[0]===mode&&r[3].split('/')[0]===group2))group2=''
  const list=subset4(rows()).filter(r=>r[0]===mode),folders=[...new Set(list.map(r=>r[3]))].sort()
  if(!folders.includes(folder))folder=''
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
- ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All','PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
+ ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
  ${controls()}
 `
 }

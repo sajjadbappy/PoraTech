@@ -31,7 +31,13 @@ export async function account(req,route){
  const b=await req.json()
  if(b.op==='status'){
  if(user){
- const {data}=await live(true)
+ let data
+ try{
+ const liveResult=await live(true)
+ data=liveResult.data
+ }catch{
+ return result({connected:true,authenticated:true,records:0,checkpoints:0,version:0,verified:false,pair:false,error:'Cloud backup is temporarily unavailable. Keep local progress and retry.'})
+ }
  check(data?.sub===user.sub&&data.owner===user.owner)
  let verified=false,pair=false
  try{

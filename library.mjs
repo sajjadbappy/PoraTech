@@ -10,6 +10,7 @@ function displayName(value){
  if(!name||name.length>60)fail('Enter a name of up to 60 characters.')
  return name
 }
+const officialETS=row=>row[0]===2&&/(?:\bETS\b|Educational Testing Service|Official\s*(?:GRE|Guide)|GRE\s*Official|Power.?Prep)/i.test(row[2]+' '+row[3])
 function eligible(data,row){
  return !!data.refresh&&data.catalogVersion===2&&row[6]===true&&row[7]===true&&
  Number.isInteger(row[0])&&!!names[row[0]]&&!data.failed?.includes(names[row[0]])&&
@@ -89,6 +90,7 @@ async function scan(data,token){
  for(const row of fresh)if(!seen.has(row[1])){seen.add(row[1]);next.push(row)}
  }
  data.catalogVersion=2;data.rows=next;data.failed=failed;data.stamp=Date.now()
+ data.rows.sort((a,b)=>Number(officialETS(b))-Number(officialETS(a))||(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}))
  data.shared=data.shared.filter(id=>seen.has(id))
 }
 export function adminSession(req){
@@ -100,7 +102,12 @@ export function adminSession(req){
 export async function library(req,cron=false){
  try{
  const env=process.env,h=req.headers
- if(!env.PORA_KEY||!env.PORA_ADMIN||!env.BLOB_READ_WRITE_TOKEN)return reply({error:'Library unavailable'},503)
+ if(!env.PORA_KEY||!env.PORA_ADMIN||!env.BLOB_READ_WRITE_TOKEN){
+  let b
+  try{b=cron?{op:'scan'}:await req.clone().json()}catch{b={}}
+  if(!cron&&['read','role'].includes(b?.op))return reply(b.op==='role'?{admin:false,google:false,blocked:false}:{admin:false,rows:[],partial:true,error:'Library is temporarily unavailable.'})
+  return reply({error:'Library unavailable'},503)
+ }
  const admin=adminSession(req)
  if(cron){
  if(req.method!=='GET'||!env.CRON_SECRET||h.get('authorization')!=='Bearer '+env.CRON_SECRET)return reply({},403)
@@ -114,7 +121,10 @@ export async function library(req,cron=false){
  }
  if(!admin&&!cron&&!['read','media','profile'].includes(op))return reply({},403)
  const key=admin||cron?'':await member(req)
- if(!key&&!admin&&!cron)return op==='read'?reply({admin:false,rows:[]}):reply({},403)
+ if(!key&&!admin&&!cron){
+  if(op==='profile'||op==='media'||op==='read'){}
+  else return reply({},403)
+ }
  const {data,save}=await state()
  const find=k=>data.learners.find(x=>x.key===k)
  if(['block','unblock','label'].includes(op)){
