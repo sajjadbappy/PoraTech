@@ -13,6 +13,7 @@
 <div id="signinGoogle"></div>
 <output id="msg" role="status"></output>
 <div class="actions">
+<button id="retry" type="button" hidden>Try again</button>
 <button id="logout" hidden>Sign out</button>
 <a id="continue" class="continue" href="/study/#home" hidden>Continue studying</a>
 </div>
@@ -31,44 +32,61 @@ function connected(data){
  document.querySelector('h1').textContent='Signed in'
  el('subtitle').textContent='Your PoraTech account is ready.'
  el('signinGoogle').replaceChildren()
+ el('signinGoogle').hidden=true
+ el('retry').hidden=true
  el('logout').hidden=false
  el('continue').hidden=false
  tell((data.verified?'Backup verified. ':'')+(data.records?data.records+' study records synced.':'Automatic sync is ready.'))
 }
-async function check(){
- let data
- try{data=await call({op:'status'})}catch(e){
-  tell(e.message)
-  data={nonce:el('nonce')?.dataset?.nonce||''}
+function retry(message){
+ el('signinGoogle').hidden=true
+ el('retry').hidden=false
+ tell(message)
+}
+function showGoogle(nonce){
+ const render=()=>{
+  google.accounts.id.initialize({
+   client_id:'YOUR_CLIENT_ID.apps.googleusercontent.com',
+   nonce,
+   auto_select:false,
+   callback:async answer=>{
+    if(!answer.credential)return retry('Google sign-in was not completed. Try again.')
+    el('signinGoogle').hidden=true
+    tell('Signing in…')
+    try{
+     await call({op:'google',jwt:answer.credential})
+     const checked=await call({op:'status'})
+     if(!checked.connected)throw Error('Allow cookies on this site and try again.')
+     connected(checked)
+    }catch(e){retry(e.message||'Unable to sign in. Try again.')}
+   }
+  })
+  google.accounts.id.renderButton(el('signinGoogle'),{theme:'filled_blue',size:'large',shape:'pill',text:'signin_with',width:260})
+  tell('')
  }
+ if(window.google?.accounts?.id)return render()
+ const script=document.createElement('script')
+ script.id='googleIdentity'
+ script.src='https://accounts.google.com/gsi/client'
+ script.onerror=()=>{script.remove();retry('Google sign-in could not load. Check your connection and try again.')}
+ script.onload=render
+ document.head.append(script)
+}
+async function check(){
+ el('retry').hidden=true
+ el('signinGoogle').hidden=true
+ el('signinGoogle').replaceChildren()
+ tell('Checking Google sign-in…')
+ let data
+ try{data=await call({op:'status'})}catch(e){retry(e.message||'Unable to reach PoraTech. Check your connection and try again.');return}
  if(data.connected)return connected(data)
  el('logout').hidden=true
  el('continue').hidden=true
- tell('Checking Google sign-in…')
- const script=document.createElement('script')
- script.src='https://accounts.google.com/gsi/client'
- script.onerror=()=>tell('Google sign-in could not load. Check your connection.')
- script.onload=()=>{
- google.accounts.id.initialize({
-  client_id:'YOUR_CLIENT_ID.apps.googleusercontent.com',
-  nonce:data.nonce,
-  auto_select:false,
-  callback:async answer=>{
-   el('signinGoogle').hidden=true
-   tell('Signing in…')
-   try{
-    await call({op:'google',jwt:answer.credential})
-    const checked=await call({op:'status'})
-    if(!checked.connected)throw Error('Allow cookies on this site and try again.')
-    connected(checked)
-   }catch(e){tell(e.message);el('signinGoogle').hidden=false}
-  }
- })
- google.accounts.id.renderButton(el('signinGoogle'),{theme:'filled_blue',size:'large',shape:'pill',text:'signin_with',width:260})
- tell('')
- }
- document.head.append(script)
+ if(typeof data.nonce!=='string'||!data.nonce)return retry('Could not start Google sign-in. Try again.')
+ el('signinGoogle').hidden=false
+ showGoogle(data.nonce)
 }
+el('retry').onclick=()=>check().catch(()=>retry('Unable to reach PoraTech. Check your connection and try again.'))
 el('logout').onclick=async()=>{
  if(!confirm('Sign out on this device? Your offline files and local progress will remain.'))return
  try{
