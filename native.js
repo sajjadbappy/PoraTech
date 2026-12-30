@@ -44,11 +44,16 @@ function adminView(){
   const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.id='gis2';document.head.append(s)
  }
  const r=remote||{}
- return panel('<h1>Admin</h1>'+(googleStudy?link('Check backup & sync','/connect.html','tint'):'<p>Drive access is separate from study sync. Sign in to your study account to check your backup.</p>'+link('Connect study account','/connect.html','primary'))+note('Google Drive · '+(r.connected?'Connected':'Setup required'))+
- '<p>'+e(r.stamp?'Last scan '+new Date(r.stamp).toLocaleString()+' · '+r.rows.length+' files':'Your four study folders are preselected.')+'</p>'+
+ const connection=r.connected
+  ?'<p role="status">Connected. Visitors can use the shared library.</p>'
+  :'<p>Connect once with Google. PoraTech uses read-only access to sync your four selected folders for visitors.</p>'
+ const controls=r.configured
+  ?(r.connected?action('refreshall','Sync now','outline')+action('unlinkall','Disconnect','outline'):action('persist','Connect Google Drive','primary'))
+  :note('Automatic sync is not configured yet. Temporary access is available on this device.')+action('drive','Connect temporarily','outline')
+ return panel('<h1>Google Drive</h1>'+connection+
+ (r.stamp?note('Last sync '+new Date(r.stamp).toLocaleString()+' · '+(r.available||0)+' files'):'')+
  (r.problem?'<p role="alert">'+e(r.problem)+'</p>':'')+(r.failed?.length?note('Kept previous index for '+r.failed.map(e).join(', ')):'')+
- (r.configured?action('persist',r.connected?'Renew authorization':'Connect for automatic sync','primary'):note('Persistent access needs GOOGLE_CLIENT_SECRET in Vercel Production. Temporary Drive access is available below.'))+
- '<div class="bar2">'+(r.connected?action('refreshall','Refresh now')+action('unlinkall','Disconnect automatic sync'):action('drive','Temporary Drive access'))+'<button type="button" data-logout>Sign out</button>'+'</div><output id="status2"></output>')+
+ '<div class="bar2">'+controls+'</div><output id="status2" role="status" aria-live="polite"></output>')+
  roster(r)
 }
 async function readLibrary(force=false){
