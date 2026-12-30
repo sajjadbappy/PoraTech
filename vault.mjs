@@ -66,6 +66,15 @@ export async function migrate(sub,snapshot){
  const old=(await live(true)).data
  if(old){check(old.sub===sub);return old}
  const source=await snapshot()
+ if(!source){
+  const owner=sub
+  const data={path:primary,owner,sub,date:Date.now(),version:1,tables:Object.fromEntries(tables.map(t=>[t,[]]))}
+  open(data,true).close()
+  await store(primary,data)
+  const verified=(await live(true)).data
+  check(isDeepStrictEqual(data,verified))
+  return verified
+ }
  const data={...source,path:backup,sub,date:Date.now(),version:1}
  check(Object.values(data.tables).some(rows=>rows.length))
  open(data,true).close()

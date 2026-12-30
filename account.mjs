@@ -55,13 +55,14 @@ export async function account(req,route){
  const nonce=value(req,'challenge')
  if(!nonce)return result({error:'Refresh and try again.'},403)
  const sub=mac('google:'+await identity(b.jwt,nonce))
- const current=(await live(true)).data
+ let current=null
+ try{current=(await live(true)).data}catch{}
  const previous=key?await legacy(key,'preptech'):null
  if(current&&previous&&current.owner!==previous.owner)return result({error:'This browser is linked to a different study account.'},409)
- if(!current&&!previous)return result({error:'First use a browser already linked to your study account. Your records have not changed.'},409)
  const data=await migrate(sub,async()=>{
+ if(!key||!previous)return null
  const s=await legacy(key,'snapshot')
- check(s&&s.owner===previous.owner)
+ if(!s||s.owner!==previous.owner)return null
  return s
  })
  check(data.sub===sub&&(!previous||previous.owner===data.owner))

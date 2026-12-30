@@ -37,7 +37,10 @@ function connected(data){
 }
 async function check(){
  let data
- try{data=await call({op:'status'})}catch(e){tell(e.message);data={}}
+ try{data=await call({op:'status'})}catch(e){
+  tell(e.message)
+  data={nonce:el('nonce')?.dataset?.nonce||''}
+ }
  if(data.connected)return connected(data)
  el('logout').hidden=true
  el('continue').hidden=true
