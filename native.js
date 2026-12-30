@@ -12,7 +12,6 @@ let trackVersion=0,db,library=[],disk=[],files=new Map(),owner='',token='',expir
 
 let collection=null,group2='',unlocking=false
 let googleStudy=false,isAdmin=false,remote=null,checking=false,lastRead=0,memberFiles=new Map(),serverCollection=false
-const publicDrive={rootIndex:null,folderId:'',breadcrumbs:[],files:[],nextPageToken:'',search:'',loading:false,error:'',loaded:false,initialized:false,mode:'',request:0}
 async function callLibrary(op,body={},retry=true){
  const r=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json','X-Pora':'1'},cache:'no-store',body:JSON.stringify({...body,op})})
  if(r.status===409&&retry&&['read','label','block','unblock','profile'].includes(op))return callLibrary(op,body,false)
@@ -43,9 +42,9 @@ function adminView(){
  if(!isAdmin)return panel('<h1>Account</h1>'+link('Personal settings','#settings','tint')+link('Sign in','/connect.html','outline'))
  const r=remote||{}
  const roots=Array.isArray(r.roots)?r.roots:[]
- const viewer=publicDriveBrowser(mode==='IELTS'?3:2)
- const ready=roots.length===4&&roots.every(safe)
- return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · PORATECH FILE BROWSER</span><h1>Google Drive</h1><p>Browse, search, and preview public files here.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'Folders configured':'Check folders')+'</span></div>'+
+ const viewer=publicDriveViewer(roots,mode==='IELTS'?3:2)
+ const ready=!!viewer
+ return panel('<div class="driveHead"><div><span class="eyebrow">ADMIN · BUILT-IN VIEWER</span><h1>Google Drive</h1><p>Browse live folder contents here or open a folder in Drive.</p></div><span class="driveBadge '+(ready?'':'needsSetup')+'">'+(ready?'Folders configured':'Check folders')+'</span></div>'+
  (viewer||'<p class="driveError">Drive folder IDs are missing or invalid. Check PORA_ROOTS in Vercel.</p>')+
  '<section class="driveSetup"><strong>Enable public viewing</strong><p>For each folder, open Share in Google Drive and set General access to <b>Anyone with the link</b> and role <b>Viewer</b>. Verify the files inside are accessible.</p></section>'+
  '<p class="driveError">Anyone with a folder link can access its contents outside PoraTech. PoraTech learner blocks cannot restrict public Drive access.</p>')+roster(r)
@@ -78,15 +77,6 @@ async function readLibrary(force=false){
   }else if(!collection&&r.roots)collection={ids:r.roots,rows:[]}
   if(started&&!dialog.open&&view==='lesson')paintMaterials()
   if(started&&!dialog.open&&['admin','home','materials','settings'].includes(view))render(false)
-  if(started&&!dialog.open&&['admin','materials'].includes(view)){
-   if(remote?.roots?.length===4&&(!publicDrive.initialized||publicDrive.mode!==mode||!remote.roots.includes(publicDrive.folderId))){
-    publicDrive.rootIndex=mode==='IELTS'?3:2
-    publicDrive.folderId=remote.roots[publicDrive.rootIndex]
-    publicDrive.initialized=true;publicDrive.mode=mode;publicDrive.loaded=false
-   }
-   drawPublicDrive()
-   if(remote?.roots?.length===4&&!publicDrive.loaded&&!publicDrive.loading)void loadPublicDrive()
-  }
  }catch(err){if(force||['materials','admin','settings'].includes(view))info(err.message)}
  finally{checking=false}
 }
@@ -130,80 +120,10 @@ addEventListener('hashchange',()=>{if(/(materials|admin|settings)$/.test(locatio
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRead>60000)readLibrary()})
 
 const labels4=['PrepSwift+','GregMAT+','GRE','IELTS']
-const driveFolderMime='application/vnd.google-apps.folder'
-function publicDriveBrowser(defaultIndex){
- if(!Number.isInteger(publicDrive.rootIndex))publicDrive.rootIndex=defaultIndex
- return '<section class="drivePublicLinks" id="publicDriveBrowser" aria-label="Public Drive files"></section>'
-}
-function drawPublicDriveItems(){
- const host=d('publicDriveItems')
- if(!host)return
- const files=publicDrive.files.filter(file=>file.name.toLowerCase().includes(publicDrive.search.toLowerCase()))
- host.innerHTML=files.map(file=>{
-  const isFolder=file.mimeType===driveFolderMime
-  const type=isFolder?'Folder':file.mimeType==='application/pdf'?'PDF':file.mimeType.startsWith('audio/')?'Audio':file.mimeType.startsWith('video/')?'Video':'File'
-  return '<button type="button" class="driveNativeItem" '+(isFolder?'data-drive-folder':'data-drive-file')+'="'+e(file.id)+'"><span class="driveNativeType">'+type+'</span><span class="driveNativeName">'+e(file.name)+'</span><span aria-hidden="true">›</span></button>'
- }).join('')||'<p class="driveNativeEmpty">'+(publicDrive.search?'No files match your search.':'This folder is empty.')+'</p>'
- const more=d('publicDriveMore')
- if(more)more.hidden=!publicDrive.nextPageToken
-}
-function drawPublicDrive(){
- const host=d('publicDriveBrowser')
- if(!host)return
- const roots=Array.isArray(remote?.roots)?remote.roots:[]
- if(roots.length!==4||!roots.every(safe)){
-  host.innerHTML='<h2>Drive files</h2><p class="driveError">Public Drive folder IDs are missing or invalid. Check PORA_ROOTS in Vercel.</p>'
-  return
- }
- const rootButtons=labels4.map((name,i)=>'<button type="button" class="driveRoot '+(publicDrive.rootIndex===i?'active':'')+'" data-drive-root="'+i+'" aria-pressed="'+(publicDrive.rootIndex===i)+'">'+e(name)+'</button>').join('')
- const crumbs=(publicDrive.breadcrumbs.length?publicDrive.breadcrumbs:[{id:roots[publicDrive.rootIndex],name:labels4[publicDrive.rootIndex]}])
- host.innerHTML='<div class="driveNativeHead"><div><h2>Drive files</h2><p>Browse and preview public files without leaving PoraTech.</p></div><button type="button" class="driveRefresh" data-drive-refresh>Refresh</button></div>'+
- '<nav class="driveRoots" aria-label="Drive folders">'+rootButtons+'</nav>'+
- '<nav class="driveCrumbs" aria-label="Current folder">'+crumbs.map((crumb,i)=>'<button type="button" data-drive-crumb="'+e(crumb.id)+'" '+(i===crumbs.length-1?'aria-current="page"':'')+'>'+e(crumb.name)+'</button>').join('<span aria-hidden="true">/</span>')+'</nav>'+
- '<label class="driveSearch">Search this folder<input id="publicDriveSearch" type="search" value="'+e(publicDrive.search)+'" autocomplete="off" placeholder="Search files and folders"></label>'+
- '<p class="driveNativeStatus" id="publicDriveStatus" role="status">'+e(publicDrive.loading?'Loading Drive files…':publicDrive.error)+'</p>'+
- '<div class="driveNativeItems" id="publicDriveItems"></div>'+
- '<button type="button" class="driveRefresh" id="publicDriveMore" data-drive-more hidden>Load more files</button>'
- drawPublicDriveItems()
-}
-async function loadPublicDrive(rootIndex=publicDrive.rootIndex,folderId=publicDrive.folderId,append=false){
- const roots=Array.isArray(remote?.roots)?remote.roots:[]
- if(!Number.isInteger(rootIndex)||!safe(roots[rootIndex]))return
- const root=roots[rootIndex],folderToLoad=folderId||root,request=++publicDrive.request
- publicDrive.rootIndex=rootIndex;publicDrive.folderId=folderToLoad;publicDrive.error='';publicDrive.loading=true
- if(!append){publicDrive.files=[];publicDrive.nextPageToken='';publicDrive.breadcrumbs=[{id:root,name:labels4[rootIndex]}];publicDrive.loaded=false}
- drawPublicDrive()
- const status=d('publicDriveStatus')
- if(status)status.textContent='Loading Drive files…'
- try{
-  const body={op:'browse',root:rootIndex,folder:folderToLoad,...(append&&publicDrive.nextPageToken?{pageToken:publicDrive.nextPageToken}:{})}
-  const response=await fetch('/api/library',{method:'POST',headers:{'Content-Type':'application/json','X-Pora':'1'},cache:'no-store',body:JSON.stringify(body)})
-  const result=await response.json().catch(()=>({}))
-  if(!response.ok)throw Error(result.error||'Drive files could not be loaded.')
-  if(request!==publicDrive.request)return
-  publicDrive.files=append?publicDrive.files.concat(result.files||[]):(result.files||[])
-  publicDrive.breadcrumbs=result.breadcrumbs||publicDrive.breadcrumbs
-  publicDrive.nextPageToken=result.nextPageToken||''
-  publicDrive.loading=false;publicDrive.loaded=true
-  drawPublicDrive()
-  const out=d('publicDriveStatus')
-  if(out)out.textContent=publicDrive.files.length?publicDrive.files.length+' files':'This folder is empty.'
- }catch(err){
-  if(request!==publicDrive.request)return
-  publicDrive.loading=false;publicDrive.loaded=false;publicDrive.error=err.message
-  drawPublicDrive()
-  const out=d('publicDriveStatus')
-  if(out)out.textContent=err.message
- }
-}
-function openPublicDriveFile(id){
- const file=publicDrive.files.find(item=>item.id===id)
- if(!file)return
- closeFile()
- dialog.innerHTML='<div class="title2"><h2>'+e(file.name)+'</h2>'+action('exit','Close')+'</div>'+
- '<div class="driveNativePreview"><iframe src="https://drive.google.com/file/d/'+e(file.id)+'/preview" title="'+e(file.name)+'" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe></div>'+
- '<a class="driveOpen" href="https://drive.google.com/open?id='+e(file.id)+'" target="_blank" rel="noopener noreferrer">Open original in Google Drive</a>'
- dialog.showModal()
+function publicDriveViewer(roots,defaultIndex){
+ if(!Array.isArray(roots)||roots.length!==4||!roots.every(safe))return ''
+ return '<section class="drivePublicLinks"><h2>Shared Drive files</h2><p>Browse live folders here, or open a folder in Google Drive.</p>'+
+ labels4.map((name,i)=>'<details class="driveEmbed" '+(i===defaultIndex?'open':'')+'><summary>'+e(name)+'</summary><iframe src="https://drive.google.com/embeddedfolderview?id='+e(roots[i])+'#list" title="'+e(name)+' shared Google Drive folder" loading="lazy" referrerpolicy="no-referrer"></iframe><a class="driveOpen" href="https://drive.google.com/drive/folders/'+e(roots[i])+'" target="_blank" rel="noopener noreferrer">Open folder in Google Drive</a></details>').join('')+'</section>'
 }
 function officialETS(r){
  return r[0]==='GRE'||r[0]===2
@@ -383,12 +303,355 @@ function results(){
  let list=subset4(rows()).filter(r=>r[0]===mode&&(filter==='All'||filter===r[4]||filter==='Official ETS'&&officialETS(r)||filter==='Offline'&&cached(r[1])||filter==='Reviewed'&&get('mark:resource.'+r[1]))&&(!folder||folder===r[3])&&q.toLowerCase().split(/\s+/).every(w=>(r[2]+' '+r[3]).toLowerCase().includes(w))).sort((a,b)=>mode==='GRE'?Number(officialETS(b))-Number(officialETS(a))||(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}):(a[3]+'/'+a[2]).localeCompare(b[3]+'/'+b[2],'en',{numeric:true}))
  return (remote?.partial?note('Some folders could not refresh. Try again later.'):'')+note(list.length?list.length+' files':remote?.blocked?'Library access is blocked.':'No matching files.')+list.slice(0,limit).map(row).join('')+(limit<list.length?action('more','Show more'):'')
 }
+// Only section labels, page locators and whole-set checksums belong in git.
+// All book text and answers come from the PDF the learner can already open.
+const etsBooks=[{"name":"Official Guide · Fourth Edition","id":"19tyh7g-v4ssou","parts":[["Test overview",["mrwjfs-1pwnlvy","1m990qv-1svc5l5","r1l1xt-1rd1l73","1xa81mr-1wrdo3x"]],
+["Analytical writing",["9p2ndg-1ltrmju","mzorre-17sp4vo","1fm2gz4-gdrdka","k4o7o9-owa863"]],
+["Verbal reasoning",["hj2q45-1l0fsmj","wo8l16-1uk00ns","5ij396-wbxkbo","ywceh0-89gu2i"]],
+["Verbal practice",["19eubuf-1vyzvad","xlxuqr-573fc9","1ab7ll2-v9vous","kvixz7-1ocmk0d"]],
+["Verbal 1 · Completion & equivalence · Easy",["1rp81xk-1pbgqmy","ei1cef-yfepnd","1khessi-1eh9rts","oy2svz-1oh83v1"],"10993o1-19fz4ln"],
+["Verbal 2 · Reading · Easy",["atwvtx-160x21j","1i5lrja-rxmlzc","1sccagr-1bzlt5x","1cyrblg-p5x5cy"],"hinmxc-1r0f4eu"],
+["Verbal 3 · Completion & equivalence · Medium",["j79utj-i2np0p","1eug2e3-98khg9","w4t2ib-1iwzprt","bh6wfp-ckzmkr"],"t4tbrk-if578q"],
+["Verbal 4 · Reading · Medium",["emm29i-1w81l4g","1q1emxp-154huej","1irz00h-s6y13n","pekvmi-kdcb7g"],"5dwtc1-13ye0wb"],
+["Verbal 5 · Completion & equivalence · Hard",["12fnwlb-ci7wwd","622tpi-1mp97b8","wkc91e-16igjdk","1l22bu2-dehek4"],"2nkf46-1ofygms"],
+["Verbal 6 · Reading · Hard",["12lgkws-12vkj76","pbzah3-1tu424d","5yeije-16k4x9k","12affgf-12n263d"],"1ub9ys6-j35d74"],
+["Verbal · Answer key",["1bdmmio-cbby32","d278zx-1t8k45b","1ocatyg-xc3ep6","dn4uqm-hmm1qw"]],
+["Verbal · Explanations",["1eppzbz-ancs7d"]],
+["Verbal mixed practice",["3cquem-zeyib0","1ddmpgr-xiilu1","5helvx-1iva3a3","1ygr4x2-1qrfuuc"]],
+["Verbal mixed set 1",["iz3pej-dyvsod","1vt9h5r-4tslj5","oy2svw-1oh83uy","uwuyne-1dlqkhc"]],
+["Verbal mixed 1 · Answers",["1d7ku5l-17s45m3","51skhw-lv5ibu","vmhb6v-gfq91x","qdcbx5-ggmfr"]],
+["Verbal mixed set 2",["xnhzmk-1s3tlfq","wkl1cn-1714iax","8f25jd-17pafmv","g0mnxd-1c08zgj"]],
+["Verbal mixed 2 · Answers",["1d7lh54-17tgc92","170q0k6-1uf5kw8","vkoyet-1efkcmv","12y7dat-1k8qvcn"]],
+["Verbal mixed set 3",["1cbw9ul-177nc7z","1p9uic5-1qffu6f","1n852nc-5its32","1hxcrfi-1mywauc"]],
+["Verbal mixed 3 · Answers",["1d7m44n-17usiw1","1omcquh-1tlhxor","1dni4o8-8ehw8e","dwrwn2-1pzzn0o"]],
+["Verbal mixed set 4",["1r0ak2m-mbh308","wklssa-172iwe0","1kmxt92-1v9a6j8","hupck-11fs222"]],
+["Verbal mixed 4 · Answers",["1d7mr46-17w4pj0","7c4mtq-wzel6s","grgbkp-x3jlpv","1kmv1sp-1eqrau7"]],
+["Verbal mixed set 5",["6nksbj-1fatsh","wkdblf-16l188h","1kw15b0-lx0wvy","1yk2kbm-7mbzyg"]],
+["Verbal mixed 5 · Answers",["1d7ne3p-17xgw5z","15z4qgt-ffk7qb","1slksr8-1dsqnu","1ckwqxm-15yair0"]],
+["Quantitative reasoning",["12sy9kj-ux8t1","bm030y-13nhgi0","19c5dc1-80l0mv","1tlcf70-ifg10e"]],
+["Quantitative practice",["faszr-1oda14p","1otzits-ysgpv6","r7t1sk-bpaore","3dxg49-1211nwv"]],
+["Quant 1 · Easy",["1wz8zag-shim9m","1fqu2xp-13au8ar","1fd47ge-79aqcs"],"1ysgxxs-suw16m"],
+["Quant 2 · Medium",["2j6gku-scz3a0","12zpsjh-mmmz6v"],"hc31f8-nvov4i"],
+["Quant 3 · Hard",["1v34zgx-qujcb7"],"urr8g9-123k4p7"],
+["Quant 4 · Data interpretation",["1rqrk96-14cdlgk","1itwbr5-m2thdv","id08eu-mypr4k","1yxjq1q-5oojmw"],"1ov7als-1vh8082"],
+["Quant · Answer key",["1yu0zev-13ih0vl","14lsur8-1qpinn2","ff9ph4-5zupzm","19ckqmh-sactbn"]],
+["Quant · Explanations",["1eppz12-ancqwc","14r2gey-bp5ins","1gtfpm0-pv8rdu"]],
+["Quant mixed set 1",["1py9abs-6x94h6","6thefc-19qmmw2","2v8bre-1f6klz8","1hqeitt-12q1saf"]],
+["Quant mixed set 2",["11z1ub2-kan0k","1856u3r-l8xhx","tzxoep-zhiba7","6c11o3-pkju19"]],
+["Quant mixed set 3",["bi8urt-1mxubyb","afs7t2-qgza2w","7pwyyx-x8vjgz","1n8w5xp-dl638j"]],
+["Quant mixed set 4",["1sol7pg-ot53am","1brhnhh-1gcpmnv","1uxwtlx-30do0j","1os073i-1pxv0q4"]],
+["Quant mixed set 5",["w2shs-1layfne","e2316s-77bx9q","9ninzu-121dn50","wekgp5-jy6ic3"]],
+["Quant mixed · Answers",["xymixz-16gxnp5","11ttsj0-1y7jecm","k6leno-trxttu","1lhy4s5-19bzwpr"]],
+["Math review · Arithmetic",["z8e3bo-5mq70e","dd8ba-u5g9ww","38dfox-1yr2q4f","cyatnl-1jqox4j"]],
+["Math review · Algebra",["8ovi0r-1ckannp","1hslm89-16p7c5b","1dd3kw2-qc6z50","ssxwzr-5npbl"]],
+["Math review · Geometry",["t7m8v-lnwhvp","1gt0rcl-r9wrw3","1bluyll-1k3ax1f","1iivlul-g6gyj3"]],
+["Math review · Data analysis",["19m02ap-gouce7","2kgcpo-1wy9isy","3la4f4-u7pxb2","4c9rc4-cvu7py"]],
+["Practice test 1",["1kj17oz-dmopn5","1edb9sw-m8wxjm","vssqd8-1o7wi1q","1u6thpf-64af9"]],
+["Test 1 · Answers",["jgko17-w9d8f5","1uxvb7k-16jesoy","1ete16u-1mcituc","1p9xb3u-7039qw"]],
+["Practice test 2",["1m16gxd-y9dr07","rtrz5u-15bjiks","18d07l9-aiqfgj","nplbi-1kl1h94"]],
+["Test 2 · Answers",["1decxw4-sw4fdq","e345v1-dkx5e3","grgomn-1pexf3t","6uxxrs-12plyw2"]]]},{"name":"Math Review","id":"ca9rf-1xopqvl","parts":[["1.1 Integers",["6m7xjo-1owcd4m","1xg0a9s-hpfghu","b1ph1g-t2p8ci","1fph4qc-164012"]],
+["1.2 Fractions",["fxkg7v-dvwf3t","rteh42-1qhbavk","43k6g9-10axxcf","1dyf574-1sw32tq"]],
+["1.3 Exponents and Roots",["rx52k1-1oe2don","3wz06a-76kskk","lq0e9z-1rqo6ht","1qf3lxi-hwy3v8"]],
+["1.4 Decimals",["jnsqvm-10t8g74","kx6izr-1g5bxo5","13qgja4-b6tzee","12s5v5w-e8zk3i"]],
+["1.5 Real Numbers",["1prvzov-11asyvt","1t9ll1g-bvx9k2","3oiy7z-1pye111","vnqq5l-ytfhwv"]],
+["1.6 Ratio",["nax2vl-1tp4ewb","12jdi6l-fsu8h7","71xobr-uhr62h","1ptbb0v-1kxu87h"]],
+["1.7 Percent",["1dx48af-mtmlu1","1xsx72k-8ynx7u","1yu0208-ta7xxi","1unwbnj-co184x"]],
+["ARITHMETIC EXERCISES",["142f696-187pems","1ouqn2h-87x2cn","1qwvcz5-m3rtjj","1c53m50-8f8cnu"]],
+["ANSWERS TO ARITHMETIC EXERCISES",["1qplz60-1ys8hka","1orakne-1l6x178","8fvjw6-51ytss","7xthit-neq8av"]],
+["2.1 Algebraic Expressions",["1v3t2la-1556g1c","1cjclnc-k9rigm","1ahcb0f-puzr1d","16bs79j-1bh250h"]],
+["2.2 Rules of Exponents",["1kujrvg-nts9l2","1kkaa9r-1o91ubt","bb1chi-12cen1k","jqrfjz-1eowdv1"]],
+["2.3 Solving Linear Equations",["198k538-1au0vq2","sel9ks-14j7jj2","1qkwhy8-xz4tve","1gxb5xf-34yctl"]],
+["2.4 Solving Quadratic Equations",["qn29pm-15986ag","64mll3-1k961rd","1c2fnrm-h9rz0","vk30vy-1v8ew24"]],
+["2.5 Solving Linear Inequalities",["unt1hr-8rwkfl","694uem-185g4r0","wwohke-1anohxw","1vev5dt-3pgbl3"]],
+["2.6 Functions",["1tyhdj6-1bnmido","gjei2x-zh38fj","s15dgd-jly83","18a3nxw-iw86au"]],
+["2.7 Applications",["qvm9g5-40ym2b","qfjisq-1p7kwcw","1survj9-zolr7n","tjnbxx-i2i8uf"]],
+["2.8 Coordinate Geometry",["1a5qmw7-16nfq2l","mlle87-1xojsol","145d6xt-bex7i7","1ku8zkg-1gs67de"]],
+["2.9 Graphs of Functions",["1aff2pi-mxhv4c","a81pwa-w0mkuo","7328xn-1e99nn1","fw2tvr-1ehk0gx"]],
+["ALGEBRA EXERCISES",["xfecje-407vfk","sf2cp9-mhy6wr","v7cncx-984cpv","8ybph0-5r2wnu"]],
+["ANSWERS TO ALGEBRA EXERCISES",["176jp8p-md9dc3","16titw8-685txy","1k6rwuq-123jz3s","xvzq11-14irbe7"]],
+["3.1 Lines and Angles",["1yrjzx-1ckwms7","1a1ngtn-qkfdlh","161f6bf-nsfe7l","1hkf7k5-4ydtc3"]],
+["3.2 Polygons",["1ilpi5t-1qc7h67","j3hs2q-12p5z4s","uffzlm-1ebp5fo","1py8xqe-xiawmg"]],
+["3.3 Triangles",["1p0x895-gitmy7","608jlt-1rt8hwr","nopqmn-1p0dcjh","a96yo7-vk2ot5"]],
+["3.4 Quadrilaterals",["a1m85q-xbxn1k","1rvdueu-cc3g4g","sgyf6o-1eq125m","gk528q-apqpzg"]],
+["3.5 Circles",["1jwfcw-1bqc5l2","8qp0wi-13qeei0","1oyumy0-1dryfde","1vuka6w-68wj9y"]],
+["3.6 Three-Dimensional Figures",["1ygm8e2-2l6vck","1em8btp-ya7jpf","13s45fa-h5whow","1xb982t-vbzgt7"]],
+["GEOMETRY EXERCISES",["zajr1a-162rbek","8g7fkg-j6oet2","1nl3ah1-1itztnr","eveut1-2orrgn"]],
+["ANSWERS TO GEOMETRY EXERCISES",["1h19xig-rzbfxa","ymezxt-jamjqj","s9ui5t-1qa4aaz","i3cnub-1poc39l"]],
+["4.1 Methods for Presenting Data",["1am40fx-1mch2q3","z8pubp-eq8su3","1klc4rl-1ij2v2b","1iasupm-1g5rupg"]],
+["4.2 Numerical Methods for Describing Data",["199s1ek-1jel0gy","1lvmu6v-6t19cp","pxajyt-9o7km7","j8ey7y-5sdz80"]],
+["4.3 Counting Methods",["1hig1oq-1u1dlhs","9wtp9j-nv8fjx","1u75jk4-p5m6mu","cpsr3w-uyy3dq"]],
+["4.4 Probability",["zzgy9d-awn6j","wfq5fp-1lqigwv","tjxdup-1lvcf2j","eu2thx-eqa2z7"]],
+["4.5 Distributions of Data, Random Variables, and Probability Distributions",["1igd7no-b2o90i","29lp75-6lipe3","c8uup4-1vu47p6","hglr5-k9w227"]],
+["4.6 Data Interpretation Examples",["nsrmhu-y2ukac","1paoz0t-546i0f","1dawthq-vzmpsw","ksiaja-1loogfc"]],
+["DATA ANALYSIS EXERCISES",["blvfev-hqlcxp","17t1luv-166oou1","p0dv5h-1w3gxzb","fdbq0c-1229wp6"]],
+["ANSWERS TO DATA ANALYSIS EXERCISES",["e656q-k6zw6s","2dsei-1frxm7c","1gk2q9e-2h84o4","ldlccs-1c315ou"]]]},{"name":"Official Guide · Earlier edition","id":"4trn8r-14cukk1","parts":[["Test overview",["mrwjm3-1pwnmlp","1fw1bl9-6t1qiv","5lqgea-1odq2xc","1h55y8m-3dbnqg"]],
+["Analytical writing",["dyx8l0-1ktwhdm","1ccyd1g-5pw4qa","252ua4-huch9m","1547til-54s627"]],
+["Verbal reasoning",["14p5xg8-60b1aa","e5jxuo-ka4im","8dmmxa-ogf51k","1g3koda-parkco"]],
+["Verbal practice",["10wqazb-1jol185","uin3bh-71wx4b","5keba-120csm8","1v0m727-st74dh"]],
+["Verbal 1 · Completion & equivalence · Easy",["qcpww3-1b88kat","642rx2-vkxi4o","1yce1hd-14j12rn","wd9y5t-xlze53"],"10993o1-19fz4ln"],
+["Verbal 2 · Reading · Easy",["atwvtx-160x21j","1i5lrja-rxmlzc","1sccagr-1bzlt5x","1cyrblg-p5x5cy"],"hinmxc-1r0f4eu"],
+["Verbal 3 · Completion & equivalence · Medium",["1viivx1-1snk2cj","wzcj09-6j7gf3","11f76gj-1knbowh","vprjzd-lpfb27"],"t4tbrk-if578q"],
+["Verbal 4 · Reading · Medium",["emm29i-1w81l4g","1q1emxp-154huej","1irz00h-s6y13n","pekvmi-kdcb7g"],"5dwtc1-13ye0wb"],
+["Verbal 5 · Completion & equivalence · Hard",["oglx2k-19l9ace","shswd3-f0tb2h","1espswa-1th4ohg","h3jdu5-dhgiwj"],"2nkf46-1ofygms"],
+["Verbal 6 · Reading · Hard",["12lgkws-12vkj76","pbzah3-1tu424d","5yeije-16k4x9k","12affgf-12n263d"],"1ub9ys6-j35d74"],
+["Verbal · Answer key",["tpwouh-1q62lj3","mgxehu-ljz1qg","1qgiwgc-18vsy3y","199dise-gr5780"]],
+["Verbal · Explanations",["s7k8ds-1jn8adu"]],
+["Quantitative reasoning",["xw28xn-10r3qyx","1rou09d-ahyt1n","uhvma1-12zld5b","19c5dc1-80l0mv"]],
+["Quantitative practice",["2b1qj7-1v2fa9p","19dyzq5-myvynn","1iv0p31-q08663","3axn06-1h3c7t4"]],
+["Quant 1 · Easy",["1w7z1j1-8nmoqf","1fqu2xp-13au8ar","1fd47ge-79aqcs"],"1ysgxxs-suw16m"],
+["Quant 2 · Medium",["1rwitf-8j35qt","12zpsjh-mmmz6v"],"hc31f8-nvov4i"],
+["Quant 3 · Hard",["1ubv1pi-70nes0","1riui53-md8xj1"],"urr8g9-123k4p7"],
+["Quant 4 · Data interpretation",["1rqrk96-14cdlgk","1itwbr5-m2thdv","id08eu-mypr4k","1yxjy3m-5oskvo"],"1ov7als-1vh8082"],
+["Quant · Answer key",["mkt6l5-101gqsf","r3ojct-mq1lmn","1sqd7bf-1lum4z1","k8346h-1nu12gb"]],
+["Quant · Explanations",["1eppz12-ancqwc","14r2gey-bp5ins","1gtfpm0-pv8rdu"]],
+["Math review",["181kt71-1yr308z","mf482a-1m5p808","1pxm6yk-wkn8um","852fq4-1xy4gmi"]],
+["Practice test 1",["12xhq1h-y3o6ij","4kxqey-1iqy8aw","1h6osze-d74r8c","1rsa5rk-1pkyjia"]],
+["Test 1 · Answers",["1ca753e-1tdzu98","19y3ijj-117s0ht","1btnh7-198qhbl","1p9xb3u-7039qw"]],
+["Practice test 2",["1un80cz-1qenq35","4kxqfb-1iqy8b9","1gts3aq-8lao50","1y5plfj-1bnwdrp"]],
+["Test 2 · Answers",["ypyno3-1dsaolh","96gjal-1oeo0jv","14v8pr7-w9yos5","1s84rt1-1kynbjj"]]]},{"name":"Quantitative Reasoning Practice","id":"1vvkf8r-1izmcpl","parts":[["Overview",["16vpysb-chpiad","l22hax-pafds7","1dj3km5-16x4fz7","5kg7gc-vwotu2"]],
+["Test content",["1kgzf9e-1x2aqe0","5elpvy-j69108","1x1mgf9-1kg18en","39isad-3himif"]],
+["Arithmetic",["1ywj8b0-12jiy4u","fiuxhh-143wty7","1yrlcqj-9oenfp","hurj23-1nlmhxd"],"15oovvr-1x7ya5l"],
+["Arithmetic · Answers",["1g7rzfy-1g0z28k","1jbdnny-1glmswk","8m6j-1lb3r8t","17xzm5p-1cv5gwz"]],
+["Arithmetic · Explanations",["1eppyz6-ancqow","pgmahw-1dptua2","656cfx-1940d7f","1sd30o8-p454dq"]],
+["Algebra",["t0qv6n-1y47iit","4upjao-1b70lyy","6d4ivs-1tl7eye","esl0wp-on5pm7"],"yef44-r6tyve"],
+["Algebra · Answers",["ne5idr-iwcgeh","y7t8sd-1mqa8e3","j3ks2e-1mkwlsc","191ie50-1fns3oq"]],
+["Algebra · Explanations",["1eppxr5-anclj7","1eq1chl-p3g49z","1eplmfo-w6cq8m","seybf1-c7wfqb"]],
+["Geometry",["1ofx0eb-w2mryp","1bnao1l-1af5rgr","1y8vioh-1w63mzv","1jlswge-1aqxgkg"],"9fzodl-11rykm7"],
+["Geometry · Answers",["1by78qd-1mcnkkj","1e1yx3e-7poc7o","yyizur-1260nbp","s1rs57-k8hbj9"]],
+["Geometry · Explanations",["1eppz3m-ancr78","vfps1x-1kjqhu7","1lj8gil-lkopwj","1lc2lei-414ovw"]],
+["Data analysis",["4ixhhn-h23z2x","6sk63o-1o9o8e2","sn0j8e-1e1v704","11jhqyy-9m75n8"],"1hdj6u5-1i22sp7"],
+["Data analysis · Answers",["tg2lic-14zy3z6","1s90hc5-fnw13","19cldm0-sbozym","r73pnp-1gh282n"]],
+["Data analysis · Explanations",["1eppzcx-ancsb3","ghit0j-1c3526l","3y7f1l-24xudf","1qe89yh-c3ozib"]],
+["Mixed practice",["hdi36k-441apy","hfxe15-10pqzf3","125tcm4-1i1acai","nhv504-18q32au"]],
+["Mixed 1",["8y3usy-8inndg","k79xxu-7lum6w"],"1vii36b-1x0wwkd"],
+["Mixed 1 · Answers",["y37f6w-m5k6g2","18mhye9-5stlz7","nyogxg-145t0ce","19cnakl-sfpjvj"]],
+["Mixed 1 · Explanations",["1eppz9o-ancrwq","aq0725-smhlov","1i9zt5o-hb05bi","1cr3auh-1i4w3gn"]],
+["Mixed 2",["43f7lf-qgcpvp"],"1912l1b-d48soh"],
+["Mixed 2 · Answers",["59ky4p-1o21ml3","o1ebz4-otcgh6","12322wa-zcdnfc","15fqpzn-ghw81p"]],
+["Mixed 2 · Explanations",["1eppzet-ancso3","4l8wft-1dfmu8n","9x80kn-1npgwnp","16cp735-hp9lzz"]],
+["Mixed 3",["1y9umd0-18e1sdy"],"8ujm3v-9w5cmp"],
+["Mixed 3 · Answers",["sbp17v-1z04ff1","151komn-1oef85x","1l6osap-lwxqkr","bxbhsu-1ds7ms0"]],
+["Mixed 3 · Explanations",["1eppzfu-ancsrw","1qbiakl-8mw8nr","zpv49l-1j07gfj","6f06yg-1m9rwx2"]],
+["Appendix A · Math review",["1ep4r6x-1pgof0v","14m7xm7-1ys3ylp","vc0ma1-xtlisb","oyji6e-1pfqhm0"]],
+["Appendix B · Conventions",["vkpx39-1ucnaf3","1jrueci-10ude84","1gjhz22-1t69aqg","12wjqe4-4qu8sq"]]]},{"name":"Verbal Reasoning Practice","id":"zix4d4-htc172","parts":[["Overview",["1gygby5-9apa7r","1bteduf-1qavond","q9w6lw-8fyx6e","1zzfly-yv3sjc"]],
+["Test content",["1kgzf9e-1x2aqe0","1sy0qdv-18v3spd","m9bl1q-kbbubs","gyeub-156741"]],
+["Reading comprehension",["282ny1-jdgp17","roh62m-j8vx0s","1dy8t54-13hybrq","vrmd0d-zpkz8z"]],
+["Reading · Easy",["g3guv6-181xxj4","1uaohmk-s8up8e","l2wvfl-3uryeb","hxho1u-1v16rnc"],"62jyxs-1elowl2"],
+["Reading · Medium",["1glj9wv-1vkkao5","16vmsbq-bmlq10","15ciqfl-1881m8f","u6vabc-1uyakqy"],"1q3p8hw-ifvx5a"],
+["Reading · Hard",["4hzkml-798qm3","4z5smv-15zja9d","4tym7n-1kidre5","6xs7ze-x6jnfg"],"5zf9y4-u2gbxa"],
+["Reading · Answers",["ciih68-l0wdj2","d0qn11-29khdr","127i561-15ar59j","1b1scp5-w7wy13"]],
+["Reading · Explanations",["1xg3ybo-aee6tm","15s314t-17y4bw3","c0x9ag-qazxsi","19hzxa9-qt6chn"]],
+["Text completion",["au1dms-n0wlgu","15rkn73-jyhfih","msxry7-1u1ik9t","sidhg0-17m6v2a"]],
+["Completion · Easy",["9w7gf8-xh17z2","okdzmp-1xx2dv3","il166g-10emiti","18g00ya-18ccxp0"],"1f7vhb4-fcfwiy"],
+["Completion · Medium",["rqtojf-19o4iat","15gm3tg-20f8zq","1duuu9v-1cauo5","19f2uxb-1towoop"],"1bzyonp-ax7v8z"],
+["Completion · Hard",["1euck33-90p8gt","17l785o-19ryaru","11qayq7-g356ul","1jhd4ny-1lsq2qc"],"723d70-1llexye"],
+["Completion · Answers",["ciih66-l0wdj0","1xefmd-lwmbpj","neocu7-anidv5","1svb3un-iozwr5"]],
+["Completion · Explanations",["5tdoij-1yd8tkp","d0mvio-1i0lfs6"]],
+["Sentence equivalence",["1td94il-k8flen","2v6pa9-3p1pqz","16gbfbs-1upmk6e","u3sha6-11i3c60"]],
+["Equivalence · Easy",["kolcfc-bcitje","bi66uy-143lh7c","1yldpam-1ewytr8","i8oj5x-138fa3n"],"4pfmi4-69e3oi"],
+["Equivalence · Medium",["1rb2n4g-fz4a7y","1wnqwtq-5h21e4","c2il58-1rzfelm","1py2jra-zthx70"],"1ql9n99-5hmbf3"],
+["Equivalence · Hard",["kpoxm2-l374q4","bi607i-143i64o","16g8fcw-162z2te","110fmy5-1icy6pb"],"t2j6b3-18tuy11"],
+["Equivalence · Answers",["ciih64-l0wdiy","cmnvtx-137ehq3","17p5365-axes6r","186q6b0-3r3v5q"]],
+["Equivalence · Explanations",["1ewuj06-16w4kt0","u7e39c-y7b04q","4ga93s-3y9uia","1gyd6hp-eii3cv"]],
+["Mixed practice",["ihe9x9-8xoczf","u1e407-1hzcst","1escl76-10in6h0","1jmt14d-1r836dv"]],
+["Mixed 1",["kjdrcj-k73nup","11bmlkz-ptwigh","18cvljv-192dqpd","wkl1cl-1714iav"],"txw8m-1dtd59g"],
+["Mixed 1 · Answers",["1d7jexo-17rerqm","19rb5wb-1rrx9hp","1lcpwuj-txef5d","bgh87b-1y3ox8t"]],
+["Mixed 1 · Explanations",["iup8a5-9td5lz"]],
+["Mixed 2",["fop450-124sqcy","x3xssx-50squz","1gojl4l-1ymxj6f","9mzri2-3r1r5k"],"1shphdx-4wljr"],
+["Mixed 2 · Answers",["1d7k1x7-17sqydl","ux1mmr-1i0f915","sq6ijo-g42u8y","1pscf18-m20vm"]],
+["Mixed 2 · Explanations",["1nzp9gu-grr9l4"]],
+["Mixed 3",["au0gxh-1k2hsv7","oy2swi-1oh83vk","14ahfih-203z6j","1k7t2bb-46yuo9"],"a1qj1y-1oifdfg"],
+["Mixed 3 · Answers",["1d7kowq-17u350k","13qawn-wg7ko5","naoj3i-1mfd6ho","11rwweq-1x23qhk"]],
+["Mixed 3 · Explanations",["u3l8of-nq5dk9"]],
+["Analytical writing",["1n5l92k-qxht3i","6wem07-15a3551","1j1yw1q-t0z638","3n6emh-dtnuon"]]]}]
+function etsBook(r){
+ return r[0]==='GRE'&&r[4]==='PDF'&&etsBooks.find(b=>b.id===fileTag(fileNameKey(r[2])))
+}
+function etsShelf(){
+ if(mode!=='GRE')return ''
+ const list=rows(),items=etsBooks.map(b=>{
+  const r=list.find(x=>etsBook(x)===b)
+  if(!r)return ''
+  const count=b.parts.filter((_,i)=>get('mark:ets.'+r[1]+'.'+i)).length
+  return '<button class="item2 drive-file" data-pt="open:'+e(r[1])+'"><span class="chip2 PDF">Book</span><span>'+e(b.name)+note(count+' / '+b.parts.length+' sections · '+(label(r)||'Start reading'))+'</span><span>›</span></button>'
+ }).join('')
+ return panel('<h2>ETS official guides</h2>'+(items||note('Use a connected library or select your original ETS PDFs to read chapters and practise.'))+action('files','Add PDFs','outline'))
+}
+function etsRead(s){
+ const result={}
+ let prev=0
+ for(const m of s.replace(/\s/g,'').matchAll(/(\d*)\.Choice([A-I]):|Choice([A-I]):/g)){
+  if(m[2]){
+   const n=[1,2,3,4,5,6].map(x=>prev+x).find(x=>m[1].endsWith(String(x)))
+   if(!n)return null
+   prev=n;result[n]=m[2]
+  }else if(prev)result[prev]+=m[3]
+ }
+ return result
+}
+function etsKey(text,signature){
+ const clean=text.replace(/\s/g,'')
+ for(const start of clean.matchAll(/1\.Choice[A-I]:/g)){
+  const block=clean.slice(start.index).split(/(?:PRACTICE)?SET\d[:.]|AnswersandExplanations/i)[0]
+  const answers=etsRead(block)
+  if(answers&&fileTag(JSON.stringify(answers))===signature)return answers
+ }
+}
+function etsScan(raw,lookup,pages,n){
+ const s=raw.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g,'')
+ for(let k=0;k+24<=s.length;k++){
+  const idx=lookup.get(fileTag(s.slice(k,k+24)))
+  if(idx!==undefined&&!pages[idx])pages[idx]=n
+ }
+}
+function etsLines(items){
+ const lines=[]
+ let y,buf=''
+ for(const t of items){
+  if(!t.str)continue
+  const h=t.transform[5]
+  if(buf&&Math.abs(h-y)>Math.max(3,t.height*.55)){lines.push(buf);buf=''}
+  y=h;buf+=t.str+' '
+  if(t.hasEOL){lines.push(buf);buf=''}
+ }
+ if(buf)lines.push(buf)
+ return lines.map(l=>l.trim()).filter(Boolean)
+}
+function etsReader(book,r,doc,el,serial,go){
+ const alive=()=>session===serial&&P.owner===owner
+ const root=document.createElement('section'),sheet=el.querySelector('.sheet2')
+ root.innerHTML='<div class="bar2"><select style="min-width:0;flex:1;width:100%" aria-label="Guide contents"></select><button type="button">Original PDF</button></div>'+
+ '<small role="status"></small><article tabindex="0" style="font:1.08rem/1.7 Georgia,serif;max-height:55vh;overflow:auto;overflow-wrap:anywhere;padding:0 1em;max-width:68ch;margin:auto"></article>'+
+ '<div class="bar2"><button>Mark section read</button><button>Next section</button><button>Quick quiz</button><button>Answer key</button></div><div class="etsQuiz"></div>'
+ el.prepend(root)
+ const select=root.querySelector('select'),status=root.querySelector('small'),article=root.querySelector('article'),quiz=root.querySelector('.etsQuiz')
+ const [toggle,done,next,start,answer]=root.querySelectorAll('button')
+ const parts=book.parts,lookup=new Map(),cache='ets-index-2.'+book.id+'.'+doc.fingerprints?.[0]
+ const prefix=r[1]+'.',marked=i=>get('mark:ets.'+prefix+i)
+ let pages=parts.map(()=>0),reading=true,current=0,focus=-1,version=0,building=true,attempt=0
+ parts.forEach((p,i)=>p[1].forEach(h=>lookup.set(h,i)))
+ async function lines(n){
+  const p=await doc.getPage(n)
+  return etsLines((await p.getTextContent()).items)
+ }
+ function show(){
+  article.hidden=!reading;sheet.hidden=reading
+  sheet.style.display=reading?'none':''
+  toggle.textContent=reading?'Original PDF':'Read text'
+  for(const id of ['in2','out2','hi2'])d(id).hidden=reading
+ }
+ toggle.onclick=()=>{reading=!reading;show()}
+ function keyIndex(i){
+  return parts.findIndex(([label],j)=>j>i&&/answers|answer key/i.test(label))
+ }
+ function updateControls(){
+  let i=-1
+  pages.forEach((p,j)=>{if(p&&p<=current&&(i<0||p>=pages[i]))i=j})
+  if(focus<0||pages[focus]!==current)focus=i
+  const options=[new Option('Contents · first page','-1')]
+  parts.forEach(([title,,sig],j)=>{
+   const score=sig&&get('note:ets.'+prefix+j)?.score
+   const opt=new Option((marked(j)?'✓ ':'')+title+(sig?' · Quiz':'')+(score?' '+score:'')+(pages[j]?' · p. '+pages[j]:' …'),String(j))
+   opt.disabled=!pages[j];options.push(opt)
+  })
+  select.replaceChildren(...options);select.value=String(focus)
+  done.disabled=focus<0;done.textContent=focus>=0&&marked(focus)?'Undo read':'Mark section read'
+  next.disabled=!pages.some((p,j)=>p&&j>focus)
+  const k=keyIndex(focus)
+  start.hidden=!parts[focus]?.[2];start.disabled=!pages[k]
+  answer.hidden=focus<0||k<0||!pages[k]||(!parts[focus][2]&&!/exercises|mixed set|practice test/i.test(parts[focus][0]))
+  status.textContent=(building?'Finding sections… ':'')+pages.filter(Boolean).length+' / '+parts.length+' located. Check formulas and figures in Original PDF.'
+ }
+ function move(i){
+  focus=i;go(pages[i]||1)
+ }
+ select.onchange=()=>move(Number(select.value))
+ next.onclick=()=>move(pages.findIndex((p,j)=>p&&j>focus))
+ done.onclick=()=>{if(alive()&&focus>=0){put('mark:ets.'+prefix+focus,!marked(focus));updateControls()}}
+ answer.onclick=()=>move(keyIndex(focus))
+ async function index(){
+  if(doc.fingerprints?.[0])try{
+   const saved=JSON.parse(localStorage.getItem(cache))
+   if(Array.isArray(saved)&&saved.length===parts.length&&saved.every(n=>Number.isInteger(n)&&n>=0&&n<=doc.numPages)){
+    pages=saved;building=false;updateControls();return
+   }
+  }catch{}
+  let failed=false
+  for(let n=1;n<=doc.numPages&&alive();n++){
+   try{etsScan((await lines(n)).join(' '),lookup,pages,n)}catch{failed=true}
+   if(n%8===0){updateControls();await new Promise(resolve=>setTimeout(resolve,12))}
+   if(pages.every(Boolean))break
+  }
+  if(!alive())return
+  building=false;updateControls()
+  if(!failed&&doc.fingerprints?.[0])try{localStorage.setItem(cache,JSON.stringify(pages))}catch{}
+ }
+ start.onclick=async()=>{
+  const i=focus,seq=++attempt,k=keyIndex(i),base=pages[k]
+  if(!base)return
+  quiz.textContent='Checking the answer key…'
+  let raw='',map
+  try{
+   for(let n=Math.max(1,base-1);n<=Math.min(doc.numPages,base+6);n++){
+    raw+=' '+(await lines(n)).join(' ')
+    if(!alive()||seq!==attempt)return
+    map=etsKey(raw,parts[i][2])
+    if(map)break
+   }
+  }catch{}
+  if(!map){quiz.textContent='Could not verify this set. Use the answer sheet and the original key.';return}
+  const key='note:ets.'+prefix+i,record=get(key)||{},draft={...record.draft}
+  const nums=Object.keys(map)
+  quiz.innerHTML='<h3>'+e(parts[i][0])+'</h3><p>Use the numbers in the book. Enter letters together for multiple choices. Only verified letter answers count. Check other items on the answer sheet.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px"></div><p role="status"></p><div class="bar2"><button>Grade</button><button>Questions</button><button>Review key</button><button>Close quiz</button></div>'
+  const result=quiz.querySelector('[role=status]'),grid=quiz.querySelector('div')
+  for(const n of nums){
+   const label=document.createElement('label'),input=document.createElement('input')
+   label.textContent='Q'+n;input.value=draft[n]||'';input.maxLength=9;input.autocomplete='off'
+   input.oninput=()=>{
+    input.value=input.value.toUpperCase().replace(/[^A-I]/g,'')
+    draft[n]=input.value;result.textContent=''
+    if(alive())put(key,{draft:{...draft},score:record.score||''})
+   }
+   label.append(input);grid.append(label)
+  }
+  const [grade,questions,review,close]=quiz.querySelectorAll('button')
+  grade.onclick=()=>{
+   if(!alive())return
+   const missed=nums.filter(n=>[...(draft[n]||'')].sort().join('')!==[...map[n]].sort().join(''))
+   record.score=(nums.length-missed.length)+'/'+nums.length
+   result.textContent=record.score+(missed.length?' · Review questions '+missed.join(', '):' · All correct')
+   put(key,{draft:{...draft},score:record.score});updateControls()
+  }
+  questions.onclick=()=>move(i);review.onclick=()=>move(k)
+  close.onclick=()=>{attempt++;quiz.replaceChildren()}
+  quiz.scrollIntoView({block:'nearest'})
+ }
+ show();index().catch(()=>{building=false;updateControls()})
+ return async n=>{
+  current=n;const token=++version;updateControls()
+  article.textContent='Reading…'
+  let chunks=[]
+  try{chunks=await lines(n)}catch{}
+  if(!alive()||token!==version)return
+  if(!chunks.length){article.textContent='No readable text here. See the original page.';reading=false;show();return}
+  article.replaceChildren()
+  let paragraph
+  for(const line of chunks){
+   if(!paragraph||/^(?:\d+[.)]|[A-I][.)]|\(?[A-I]\)|SET |Example |Exercise |Question |[A-Z ]{6,}$)/.test(line)||/[.!?]$/.test(paragraph.textContent)){
+    paragraph=document.createElement('p');article.append(paragraph)
+   }
+   paragraph.append((paragraph.textContent?' ':'')+line)
+  }
+  article.scrollTop=0
+ }
+}
 function libraryView(){
  if(group2&&!rows().some(r=>r[0]===mode&&r[3].split('/')[0]===group2))group2=''
  const list=subset4(rows()).filter(r=>r[0]===mode),folders=[...new Set(list.map(r=>r[3]))].sort()
  if(!folders.includes(folder))folder=''
- const publicFolders=publicDriveBrowser(mode==='GRE'?2:3)
+ const publicFolders=publicDriveViewer(remote?.roots,mode==='GRE'?2:3)
  return `${line('<h1>'+mode+' library</h1>'+link('Continue course →','#'+mode+'/course','tint'))}
+ ${etsShelf()}
  ${publicFolders}
  ${panel(collectionPanel()+`<div class="filters2"><input type="search" autocomplete="off" id="search2" value="${e(q)}" aria-label="Search library" placeholder="Search titles and folders"><select id="type2" aria-label="Format">${options(['All',...(mode==='GRE'?['Official ETS']:[]),'PDF','Audio','Video','Offline','Reviewed'],filter)}</select><select id="folder2" aria-label="Folder"><option value="">All folders</option>${folders.map(f=>`<option value="${e(f)}" ${folder===f?'selected':''}>${e(f)}</option>`).join('')}</select></div><div id="list2">${results()}</div>`)}
  ${controls()}
@@ -397,19 +660,6 @@ function libraryView(){
 function filterList(){if(d('list2'))d('list2').innerHTML=results()}
 document.addEventListener('input',ev=>{let el=ev.target
  if(['search2','type2','folder2'].includes(el.id)){q=d('search2').value;folder=d('folder2').value;filter=d('type2').value;limit=20;filterList()}
- if(el.id==='publicDriveSearch'){publicDrive.search=el.value;drawPublicDriveItems()}
-})
-document.addEventListener('click',ev=>{
- const root=ev.target.closest('[data-drive-root]')
- if(root){publicDrive.rootIndex=Number(root.dataset.driveRoot);publicDrive.folderId=remote?.roots?.[publicDrive.rootIndex]||'';publicDrive.search='';publicDrive.loaded=false;publicDrive.initialized=true;void loadPublicDrive();return}
- const crumb=ev.target.closest('[data-drive-crumb]')
- if(crumb){publicDrive.search='';void loadPublicDrive(publicDrive.rootIndex,crumb.dataset.driveCrumb);return}
- const folderButton=ev.target.closest('[data-drive-folder]')
- if(folderButton){publicDrive.search='';void loadPublicDrive(publicDrive.rootIndex,folderButton.dataset.driveFolder);return}
- const fileButton=ev.target.closest('[data-drive-file]')
- if(fileButton){openPublicDriveFile(fileButton.dataset.driveFile);return}
- if(ev.target.closest('[data-drive-refresh]')){void loadPublicDrive();return}
- if(ev.target.closest('[data-drive-more]'))void loadPublicDrive(publicDrive.rootIndex,publicDrive.folderId,true)
 })
 function kind(mime,name){
  if(mime==='application/pdf'||/\.pdf$/i.test(name))return 'PDF'
@@ -670,6 +920,7 @@ async function mountBook(r,el,serial,target=null){
  page=page||pos(r[1]).at||1
  el.innerHTML=`<div class="bar2"><button id="prev2">Prev</button><input type="number" id="pg2" aria-label="Page" min="1" max="${doc.numPages}"> / ${doc.numPages}<button id="next2">Next</button><button id="out2" aria-label="Zoom out">−</button><button id="in2" aria-label="Zoom in">+</button><button id="hi2">Highlight</button></div><div class="sheet2"><canvas></canvas></div>`
  const sheet=el.querySelector('.sheet2')
+ const guide=etsBook(r),readGuide=guide&&etsReader(guide,r,doc,el,serial,paint)
  async function paint(n){
  const task=++drawId;page=Math.min(doc.numPages,Math.max(1,Math.floor(n)||1));d('pg2').value=page
  const sheetPage=await doc.getPage(page)
@@ -688,7 +939,7 @@ async function mountBook(r,el,serial,target=null){
  const y=Math.round((ev.offsetY/canvas.clientHeight-.011)*1000)/1000
  const near=marks.findIndex(x=>Math.abs(x-y)<.012)
  put(hlKey,near<0?[...marks,y]:marks.filter((_,i)=>i!==near));paint(page)}
- sheet.replaceChildren(canvas);sheet.scrollTop=0;saveAt(target?[r[0],positionKey]:r,page,doc.numPages)
+ sheet.replaceChildren(canvas);if(readGuide)void readGuide(page);sheet.scrollTop=0;saveAt(target?[r[0],positionKey]:r,page,doc.numPages)
  }
  readAt=()=>page;jump=paint
  d('hi2').onclick=ev=>{ev.target.classList.toggle('tint');info('Tap a line to highlight it. Tap again to remove.')}
