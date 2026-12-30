@@ -248,7 +248,7 @@ async function init2(){
  library=list||[];disk=saved||[];collection=null;await readLibrary();if(isAdmin&&!collection?.rows?.length&&private4)collection=private4
  if(location.hash.startsWith('#library/'))await activate4()
  else update()
- }catch{toast('Local media storage unavailable')}
+ }catch{toast('Local media storage unavailable');if(who===P.owner)await readLibrary()}
 }
 P.subscribe(init2);queueMicrotask(init2)
 function update(){if(started&&view==='lesson'&&!dialog.open)paintMaterials();if(started&&!dialog.open&&!modal.open&&!run&&['home','materials','course','ets'].includes(view)&&!document.activeElement?.matches('textarea,input,select'))render(false)}
@@ -1045,7 +1045,7 @@ document.addEventListener('click',async ev=>{
  let [op,id]=target.dataset.pt.split(':')
  try{
  if(op==='etspick'&&isAdmin&&etsBooks[+id])return pick(false,etsBooks[+id])
- if(op==='reloadlist'){await readLibrary();return}
+ if(op==='reloadlist'){if(!navigator.onLine)return info('Connect to refresh your library.');await readLibrary();update();return}
  if(op==='profile'&&!isAdmin&&remote?.key){
   const name=prompt('Display name visible to the library administrator',remote.name||'')
   if(name===null)return

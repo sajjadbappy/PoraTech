@@ -51,6 +51,29 @@ try{
  links=hashes.map(hash=>ids.find(id=>createHash('sha256').update(id).digest('hex')===hash)||null)
  console.log('Resolved ETS guides',!!root,!!folder,links.filter(Boolean).length)
 }catch{console.warn('Drive folder temporarily unavailable')}
+if(process.env.VERCEL_ENV==='production'){
+ const path='build-inputs/ets-index-v1.json'
+ if(links.every(Boolean)){
+  const {put}=await import('@vercel/blob')
+  const old=await get(path,{access:'private',useCache:false})
+  if(!old?.stream)await put(path,JSON.stringify(links),{access:'private',addRandomSuffix:false,contentType:'application/json'})
+ }else{
+  const old=await get(path,{access:'private',useCache:false})
+  if(old?.stream)links=await new Response(old.stream).json()
+ }
+ if(!hashes.every((h,i)=>links[i]&&createHash('sha256').update(links[i]).digest('hex')===h))throw Error('ETS public folder did not resolve all five guide links')
+}
+if(links.every(Boolean)){
+ const checks=await Promise.all(links.map(async id=>{
+  try{
+   const r=await fetch('https://drive.usercontent.google.com/download?id='+id+'&export=download',{headers:{Range:'bytes=0-1023'},signal:AbortSignal.timeout(12000)})
+   const reader=r.body.getReader(),chunk=await reader.read()
+   await reader.cancel()
+   return Buffer.from(chunk.value||[]).subarray(0,5).toString()==='%PDF-'?'pdf':r.status
+  }catch{return 'timeout'}
+ }))
+ console.log('ETS checks',checks.join(','))
+}
 inject('native.js','/* ETS_LINKS */[]',JSON.stringify(links))
 
 await import('./base.mjs')
