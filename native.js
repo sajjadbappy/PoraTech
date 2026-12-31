@@ -464,6 +464,7 @@ const etsBooks=[{"name":"Official Guide · Fourth Edition","id":"19tyh7g-v4ssou"
 ["Mixed 3 · Answers",["1d7kowq-17u350k","13qawn-wg7ko5","naoj3i-1mfd6ho","11rwweq-1x23qhk"]],
 ["Mixed 3 · Explanations",["u3l8of-nq5dk9"]],
 ["Analytical writing",["1n5l92k-qxht3i","6wem07-15a3551","1j1yw1q-t0z638","3n6emh-dtnuon"]]]}]
+const etsPublisherFiles=new WeakSet()
 const sharedGuideIds=/* ETS_LINKS */[]
 function sharedGuideRows(){
  if(!remote||remote.blocked)return []
@@ -527,7 +528,7 @@ function etsLines(items){
  if(buf)lines.push(buf)
  return lines.map(l=>l.trim()).filter(Boolean)
 }
-function etsReader(book,r,doc,el,serial,go){
+function etsReader(book,r,doc,el,serial,go,publisher){
  const alive=()=>session===serial&&P.owner===owner
  const root=document.createElement('section'),sheet=el.querySelector('.sheet2')
  root.innerHTML='<div class="bar2"><select style="min-width:0;flex:1;width:100%" aria-label="Guide contents"></select><button type="button">Original PDF</button></div>'+
@@ -580,6 +581,11 @@ function etsReader(book,r,doc,el,serial,go){
  done.onclick=()=>{if(alive()&&focus>=0){put('mark:ets.'+prefix+focus,!marked(focus));updateControls()}}
  answer.onclick=()=>move(keyIndex(focus))
  async function index(){
+  if(publisher&&book===etsBooks[1]&&doc.numPages===198){
+   // ETS 2024 has a cover before numbered page 1.
+   pages=[3,7,11,14,16,20,21,28,32,36,40,43,48,51,53,54,61,72,80,86,92,95,96,102,106,112,115,123,125,139,149,157,164,180,185,194].map(n=>n+1)
+   building=false;updateControls();return
+  }
   if(doc.fingerprints?.[0])try{
    const saved=JSON.parse(localStorage.getItem(cache))
    if(Array.isArray(saved)&&saved.length===parts.length&&saved.every(n=>Number.isInteger(n)&&n>=0&&n<=doc.numPages)){
@@ -823,6 +829,7 @@ async function source(r,download=false){
  if(sharedGuideIds.includes(id)&&!remote?.blocked){
   const res=await callLibrary('media',{id,guide:true})
   const blob=await res.blob()
+  if(res.headers.get('X-Guide-Edition')==='ets-2024')etsPublisherFiles.add(blob)
   if(await blob.slice(0,5).text()!=='%PDF-')throw Error('Drive did not return a PDF.')
   return blob
  }
@@ -938,8 +945,13 @@ async function mountBook(r,el,serial,target=null){
  }
  page=page||pos(r[1]).at||1
  el.innerHTML=`<div class="bar2"><button id="prev2">Prev</button><input type="number" id="pg2" aria-label="Page" min="1" max="${doc.numPages}"> / ${doc.numPages}<button id="next2">Next</button><button id="out2" aria-label="Zoom out">−</button><button id="in2" aria-label="Zoom in">+</button><button id="hi2">Highlight</button></div><div class="sheet2"><canvas></canvas></div>`
+ if(sharedGuideIds[1]===r[1]){
+  const src=document.createElement('div')
+  src.innerHTML='<small>'+(etsPublisherFiles.has(blob)?'ETS 2024 · ':'')+'<a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/'+r[1]+'/view">Original Drive PDF</a></small>'
+  el.append(src)
+ }
  const sheet=el.querySelector('.sheet2')
- const guide=etsBook(r),readGuide=guide&&etsReader(guide,r,doc,el,serial,paint)
+ const guide=etsBook(r),readGuide=guide&&etsReader(guide,r,doc,el,serial,paint,etsPublisherFiles.has(blob))
  async function paint(n){
  const task=++drawId;page=Math.min(doc.numPages,Math.max(1,Math.floor(n)||1));d('pg2').value=page
  const sheetPage=await doc.getPage(page)

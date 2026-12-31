@@ -73,7 +73,7 @@ if(process.env.VERCEL_ENV==='production'){
 if(links.every(Boolean)){
  const checks=await Promise.all(links.map(async id=>{
   try{
-   const r=await fetch('https://drive.usercontent.google.com/download?id='+id+'&export=download',{headers:{Range:'bytes=0-1023'},signal:AbortSignal.timeout(12000)})
+   const r=await fetch(id===links[1]?'https://www.ets.org/pdfs/gre/gre-math-review.pdf':'https://drive.usercontent.google.com/download?id='+id+'&export=download',{headers:{Range:'bytes=0-1023'},signal:AbortSignal.timeout(40000)})
    const reader=r.body.getReader(),chunk=await reader.read()
    await reader.cancel()
    return Buffer.from(chunk.value||[]).subarray(0,5).toString()==='%PDF-'?'pdf':r.status

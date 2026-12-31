@@ -4,12 +4,14 @@ async function publicGuide(id){
  if(!validDriveId(id)||!guideHashes.includes(createHash('sha256').update(id).digest('hex')))return null
  const key=process.env.GOOGLE_DRIVE_API_KEY?.trim()
  const urls=['https://drive.usercontent.google.com/download?id='+id+'&export=download']
- if(key)urls.unshift('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+encodeURIComponent(key))
+ if(createHash('sha256').update(id).digest('hex')===guideHashes[1]){
+  urls.unshift('https://www.ets.org/pdfs/gre/gre-math-review.pdf')
+ }else if(key)urls.unshift('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&key='+encodeURIComponent(key))
  for(const url of urls){
   try{
-   const res=await fetch(url,{signal:AbortSignal.timeout(30000),cache:'no-store'})
+   const res=await fetch(url,{signal:AbortSignal.timeout(60000),cache:'no-store'})
    if(res.ok&&/^application\/(pdf|octet-stream)/i.test(res.headers.get('content-type')||'')){
-    return new Response(res.body,{headers:{'Content-Type':'application/pdf','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}})
+    return new Response(res.body,{headers:{'X-Guide-Edition':url.startsWith('https://www.ets.org/')?'ets-2024':'drive','Content-Type':'application/pdf','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'attachment'}})
    }
    await res.body?.cancel()
   }catch{}
