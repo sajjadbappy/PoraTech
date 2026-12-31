@@ -118,6 +118,28 @@ sw=fix(sw,`}catch(e){}
       return new Response('Connect once to restore PoraTech offline. The app will check for updates automatically.',{status:503});`,`}catch(e){}
       if(shellResponse(saved,pageURL))return saved;
       return new Response('Connect once to restore PoraTech offline. The app will check for updates automatically.',{status:503});`)
+// The study shell changes independently of Word Smart and its offline packs.
+const studyRevision=process.env.VERCEL_GIT_COMMIT_SHA||'ets-guest-v1'
+sw=fix(sw,'if(await releaseShell(await cache.match(url),url))return;',`if(url===absolute('./study/')){
+          const current=await cache.match(url)
+          try{
+            const fresh=await timedFetch(new Request(url+'?revision='+encodeURIComponent(${JSON.stringify(studyRevision)}),{cache:'reload',credentials:'same-origin'}),30000)
+            if(!await releaseShell(fresh,url))throw Error('Invalid study page')
+            await cache.put(url,fresh)
+            return
+          }catch(err){if(await releaseShell(current,url))return;throw err}
+        }
+        if(await releaseShell(await cache.match(url),url))return;`)
+sw=fix(sw,'if(shellResponse(saved,key))return saved;',`if(key===absolute('./study/')&&self.navigator?.onLine!==false){
+        try{
+          const fresh=await timedFetch(new Request(key,{cache:'no-cache',credentials:'same-origin'}),6000)
+          if(await releaseShell(fresh,key)){
+            if(cache)try{await cache.put(key,fresh.clone())}catch{}
+            return fresh
+          }
+        }catch{}
+      }
+      if(shellResponse(saved,key))return saved;`)
 fs.writeFileSync('public/sw.js',sw)
 fs.appendFileSync('public/sw.js','\n'+get('range.js'))
 fs.copyFileSync('sources-v1.bin','public/study/sources-v1.bin')

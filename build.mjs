@@ -51,6 +51,13 @@ try{
  links=hashes.map(hash=>ids.find(id=>createHash('sha256').update(id).digest('hex')===hash)||null)
  console.log('Resolved ETS guides',!!root,!!folder,links.filter(Boolean).length)
 }catch{console.warn('Drive folder temporarily unavailable')}
+if(process.env.VERCEL_ENV==='preview'&&!links.every(Boolean)){
+ const known=await get('build-inputs/ets-index-v1.json',{access:'private',useCache:false})
+ if(known?.stream){
+  const list=await new Response(known.stream).json()
+  if(hashes.every((h,i)=>list[i]&&createHash('sha256').update(list[i]).digest('hex')===h))links=list
+ }
+}
 if(process.env.VERCEL_ENV==='production'){
  const path='build-inputs/ets-index-v1.json'
  if(links.every(Boolean)){
