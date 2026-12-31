@@ -70,6 +70,17 @@ if(process.env.VERCEL_ENV==='production'){
  }
  if(!hashes.every((h,i)=>links[i]&&createHash('sha256').update(links[i]).digest('hex')===h))throw Error('ETS public folder did not resolve all five guide links')
 }
+if(process.env.VERCEL_ENV==='preview')if(links[1]){
+ const id=links[1]
+ await Promise.all(['https://drive.usercontent.google.com/download?id='+id+'&export=download','https://drive.google.com/uc?export=download&id='+id,'https://drive.usercontent.google.com/download?export=download&id='+id].map(async(url,i)=>{
+  const start=Date.now()
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(80000)})
+   const data=Buffer.from(await r.arrayBuffer())
+   console.log('Math probe',i,r.status,r.headers.get('content-type'),data.length,data.subarray(0,5).toString()==='%PDF-',Date.now()-start)
+  }catch(e){console.log('Math probe',i,e.name,e.cause?.code,Date.now()-start)}
+ }))
+}
 if(links.every(Boolean)){
  const checks=await Promise.all(links.map(async id=>{
   try{
